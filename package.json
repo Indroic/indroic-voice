@@ -2,6 +2,8 @@
   "name": "indroic-voice",
   "version": "0.1.0",
   "private": true,
+  "license": "AGPL-3.0-only",
+  "author": "David Latosefki",
   "description": "Monorepo del ecosistema de asistente de voz personalizado Indroic Voice conectado a Hermes",
   "packageManager": "pnpm@12.28.0",
   "engines": {
