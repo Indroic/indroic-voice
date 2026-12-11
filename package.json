@@ -1,0 +1,25 @@
+{
+  "name": "indroic-voice",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Monorepo del ecosistema de asistente de voz personalizado Indroic Voice conectado a Hermes",
+  "packageManager": "pnpm@12.28.0",
+  "engines": {
+    "node": ">=22.0.0",
+    "pnpm": ">=10.0.0"
+  },
+  "scripts": {
+    "dev": "turbo run dev",
+    "dev:api": "pnpm --filter @indroic-voice/api dev",
+    "dev:mobile": "pnpm --filter @indroic-voice/mobile start",
+    "build": "turbo run build",
+    "typecheck": "turbo run typecheck",
+    "test": "turbo run test",
+    "clean": "turbo run clean && rm -rf .turbo",
+    "prebuild:android": "pnpm --filter @indroic-voice/mobile prebuild:android"
+  },
+  "devDependencies": {
+    "turbo": "^2.11.14",
+    "typescript": "^5.8.3"
+  }
+}

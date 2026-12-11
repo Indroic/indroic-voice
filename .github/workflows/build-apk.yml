@@ -1,0 +1,151 @@
+name: Build Android APK (arm64-v8a)
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      build_type:
+        description: "Gradle build variant (debug or release)"
+        required: false
+        default: "release"
+        type: choice
+        options:
+          - debug
+          - release
+      sherpa_aar_url:
+        description: "Optional URL to download sherpa-onnx arm64-v8a AAR before prebuild"
+        required: false
+        default: ""
+        type: string
+
+concurrency:
+  group: android-apk-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    name: Typecheck & Tests (Turborepo)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: "pnpm"
+
+      - name: Cache Turborepo
+        uses: actions/cache@v4
+        with:
+          path: .turbo
+          key: ${{ runner.os }}-turbo-${{ github.sha }}
+          restore-keys: |
+            ${{ runner.os }}-turbo-
+
+      - name: Install dependencies
+        run: pnpm install --no-frozen-lockfile
+
+      - name: Run build, typecheck and tests
+        run: pnpm turbo run build typecheck test
+
+  build-android-apk:
+    name: Build Android arm64-v8a APK
+    needs: verify
+    runs-on: ubuntu-latest
+    env:
+      ANDROID_ABI_FILTERS: arm64-v8a
+      ORG_GRADLE_PROJECT_reactNativeArchitectures: arm64-v8a
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: "pnpm"
+
+      - name: Setup Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Cache Turborepo
+        uses: actions/cache@v4
+        with:
+          path: .turbo
+          key: ${{ runner.os }}-turbo-android-${{ github.sha }}
+          restore-keys: |
+            ${{ runner.os }}-turbo-android-
+            ${{ runner.os }}-turbo-
+
+      - name: Cache Gradle
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: ${{ runner.os }}-gradle-${{ hashFiles('apps/mobile/app.config.ts', 'apps/mobile/modules/voice-engine/android/build.gradle', 'apps/mobile/package.json') }}
+          restore-keys: |
+            ${{ runner.os }}-gradle-
+
+      - name: Install dependencies
+        run: pnpm install --no-frozen-lockfile
+
+      - name: Build workspace dependencies
+        run: pnpm turbo run build --filter=@indroic-voice/shared
+
+      - name: Optionally download sherpa-onnx AAR
+        if: ${{ inputs.sherpa_aar_url != '' || vars.SHERPA_ONNX_AAR_URL != '' }}
+        env:
+          AAR_URL: ${{ inputs.sherpa_aar_url || vars.SHERPA_ONNX_AAR_URL }}
+        run: |
+          mkdir -p apps/mobile/modules/voice-engine/android/libs
+          curl -fsSL "$AAR_URL" -o apps/mobile/modules/voice-engine/android/libs/sherpa-onnx-arm64.aar
+
+      - name: Run Expo Prebuild (Android)
+        working-directory: apps/mobile
+        run: npx expo prebuild --platform android --clean --no-install
+
+      - name: Enforce arm64-v8a only in Gradle properties
+        working-directory: apps/mobile/android
+        run: |
+          if grep -q '^reactNativeArchitectures=' gradle.properties; then
+            sed -i 's/^reactNativeArchitectures=.*/reactNativeArchitectures=arm64-v8a/' gradle.properties
+          else
+            echo 'reactNativeArchitectures=arm64-v8a' >> gradle.properties
+          fi
+
+      - name: Assemble Android APK (arm64-v8a only)
+        working-directory: apps/mobile/android
+        env:
+          BUILD_TYPE: ${{ inputs.build_type || (github.event_name == 'pull_request' && 'debug' || 'release') }}
+        run: |
+          chmod +x gradlew
+          if [ "$BUILD_TYPE" = "release" ]; then
+            ./gradlew assembleRelease -PreactNativeArchitectures=arm64-v8a --no-daemon --stacktrace
+          else
+            ./gradlew assembleDebug -PreactNativeArchitectures=arm64-v8a --no-daemon --stacktrace
+          fi
+
+      - name: Upload arm64-v8a APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: indroic-voice-android-arm64-v8a-${{ inputs.build_type || (github.event_name == 'pull_request' && 'debug' || 'release') }}
+          path: apps/mobile/android/app/build/outputs/apk/**/*.apk
+          retention-days: 14

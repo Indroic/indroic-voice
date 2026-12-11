@@ -1,0 +1,10 @@
+@import "tailwindcss";
+@import "uniwind";
+
+@theme {
+  --color-void: #07090f;
+  --color-surface: #0f1420;
+  --color-surface-elevated: #161d2e;
+  --color-accent: #38bdf8;
+  --color-accent-glow: #818cf8;
+}

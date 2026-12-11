@@ -1,0 +1,47 @@
+# Dependencies
+node_modules/
+.pnpm-store/
+
+# Turborepo
+.turbo/
+
+# Build outputs
+dist/
+build/
+coverage/
+*.tsbuildinfo
+
+# Expo & React Native prebuild outputs
+apps/mobile/.expo/
+apps/mobile/android/
+apps/mobile/ios/
+apps/mobile/web-build/
+*.jks
+*.p8
+*.p12
+*.key
+*.mobileprovision
+*.orig.*
+*.apk
+*.aab
+
+# Environment & secrets
+.env
+.env.*
+!.env.example
+
+# Large local ML models & prebuilt native binaries (downloaded via README steps / CI)
+apps/mobile/assets/models/*.onnx
+apps/mobile/assets/models/*.bin
+apps/mobile/modules/voice-engine/android/libs/*.aar
+apps/mobile/modules/voice-engine/android/libs/*.jar
+
+# Local code indexing & OS / IDE files
+.codegraph/
+.DS_Store
+Thumbs.db
+*.log
+npm-debug.log*
+pnpm-debug.log*
+.vscode/
+.idea/

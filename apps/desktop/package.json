@@ -1,0 +1,20 @@
+{
+  "name": "@indroic-voice/desktop",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "node -e \"console.log('@indroic-voice/desktop placeholder ready')\"",
+    "clean": "rm -rf dist"
+  },
+  "dependencies": {
+    "@indroic-voice/shared": "workspace:*"
+  },
+  "devDependencies": {
+    "typescript": "^5.8.3"
+  }
+}
