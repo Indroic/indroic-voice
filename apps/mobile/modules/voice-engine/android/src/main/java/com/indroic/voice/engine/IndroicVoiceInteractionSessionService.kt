@@ -6,6 +6,6 @@ import android.service.voice.VoiceInteractionSessionService
 
 class IndroicVoiceInteractionSessionService : VoiceInteractionSessionService() {
   override fun onNewSession(args: Bundle?): VoiceInteractionSession {
-    return IndroicVoiceInteractionSession(this, args)
+    return IndroicVoiceInteractionSession(this)
   }
 }

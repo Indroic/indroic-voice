@@ -8,9 +8,8 @@ import android.service.voice.VoiceInteractionSession
 import android.util.Log
 
 class IndroicVoiceInteractionSession(
-  context: Context,
-  args: Bundle?
-) : VoiceInteractionSession(context, args) {
+  context: Context
+) : VoiceInteractionSession(context) {
 
   override fun onShow(args: Bundle?, showFlags: Int) {
     super.onShow(args, showFlags)
