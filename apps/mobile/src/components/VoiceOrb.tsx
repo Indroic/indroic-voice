@@ -67,21 +67,21 @@ export function VoiceOrb({
     };
   });
 
-  const accentBg =
+  const coreBgColor =
     mode === "thinking"
-      ? "bg-indigo-500"
+      ? "rgba(99, 102, 241, 0.25)"
       : mode === "speaking"
-        ? "bg-emerald-400"
+        ? "rgba(52, 211, 153, 0.25)"
         : mode === "listening"
-          ? "bg-sky-400"
-          : "bg-slate-600";
+          ? "rgba(56, 189, 248, 0.25)"
+          : "rgba(71, 85, 105, 0.25)";
 
-  const ringBorder =
+  const ringBorderColor =
     mode === "thinking"
-      ? "border-indigo-400"
+      ? "#818CF8"
       : mode === "speaking"
-        ? "border-emerald-400"
-        : "border-sky-400";
+        ? "#34D399"
+        : "#38BDF8";
 
   return (
     <View
@@ -89,21 +89,29 @@ export function VoiceOrb({
       style={{ width: size * 1.45, height: size * 1.45 }}
     >
       <Animated.View
-        className={`absolute rounded-full border-2 ${ringBorder}`}
         style={[
           {
+            position: "absolute",
             width: size * 1.2,
             height: size * 1.2,
+            borderRadius: (size * 1.2) / 2,
+            borderWidth: 2,
+            borderColor: ringBorderColor,
           },
           outerRingStyle,
         ]}
       />
       <Animated.View
-        className={`items-center justify-center rounded-full ${accentBg}/25 border border-white/15`}
         style={[
           {
             width: size,
             height: size,
+            borderRadius: size / 2,
+            alignItems: "center",
+            justifyContent: "center",
+            backgroundColor: coreBgColor,
+            borderWidth: 1,
+            borderColor: "rgba(255, 255, 255, 0.15)",
           },
           coreStyle,
         ]}
@@ -140,8 +148,14 @@ function SpectrumBar({ level, weight, maxHeight, active }: SpectrumBarProps) {
 
   return (
     <Animated.View
-      className="w-1.5 rounded-full bg-sky-300"
-      style={animatedStyle}
+      style={[
+        {
+          width: 6,
+          borderRadius: 9999,
+          backgroundColor: "#7DD3FC",
+        },
+        animatedStyle,
+      ]}
     />
   );
 }

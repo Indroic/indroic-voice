@@ -9,6 +9,7 @@ import {
   View,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
+import { withUniwind } from "uniwind";
 import {
   DEFAULT_CLIENT_SETTINGS,
   isValidServerUrl,
@@ -26,6 +27,8 @@ import {
 } from "@/services/darwin";
 import { checkServerHealth } from "@/services/voiceApi";
 import { useDarwinSession } from "@/hooks/useDarwin";
+
+const StyledSafeAreaView = withUniwind(SafeAreaView);
 
 export default function SettingsScreen() {
   const session = useDarwinSession();
@@ -143,7 +146,11 @@ export default function SettingsScreen() {
         : "Sin sesión Darwin";
 
   return (
-    <SafeAreaView className="flex-1 bg-[#07090F]" edges={["bottom"]}>
+    <StyledSafeAreaView
+      className="flex-1 bg-[#07090F]"
+      style={{ flex: 1, backgroundColor: "#07090F" }}
+      edges={["bottom"]}
+    >
       <ScrollView
         className="flex-1 px-5"
         contentContainerStyle={{ paddingTop: 16, paddingBottom: 40 }}
@@ -272,6 +279,6 @@ export default function SettingsScreen() {
           </Pressable>
         </View>
       </ScrollView>
-    </SafeAreaView>
+    </StyledSafeAreaView>
   );
 }

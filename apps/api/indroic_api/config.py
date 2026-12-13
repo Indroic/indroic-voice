@@ -111,7 +111,9 @@ def get_settings() -> RuntimeSettings:
         hermes_cli_bin=_env("HERMES_CLI_BIN", "hermes"),
         hermes_cli_args=tuple(
             part.strip()
-            for part in _env("HERMES_CLI_ARGS", "--output-format,text").split(",")
+            for part in _env(
+                "HERMES_CLI_ARGS", "chat,-Q,--oneshot,--format,text,--query-file,-"
+            ).split(",")
             if part.strip()
         ),
         hermes_workspace_dir=_env("HERMES_WORKSPACE_DIR"),

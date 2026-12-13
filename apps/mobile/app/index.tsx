@@ -11,6 +11,7 @@ import {
 } from "react-native";
 import { useFocusEffect, useRouter } from "expo-router";
 import { SafeAreaView } from "react-native-safe-area-context";
+import { withUniwind } from "uniwind";
 import {
   addAudioLevelListener,
   getStatus,
@@ -30,6 +31,8 @@ type ConnectionState =
   | { status: "checking"; message: string }
   | { status: "online"; message: string }
   | { status: "offline"; message: string };
+
+const StyledSafeAreaView = withUniwind(SafeAreaView);
 
 export default function DashboardScreen() {
   const router = useRouter();
@@ -135,7 +138,10 @@ export default function DashboardScreen() {
   const isRunning = engineStatus?.running ?? false;
 
   return (
-    <SafeAreaView className="flex-1 bg-[#07090F]">
+    <StyledSafeAreaView
+      className="flex-1 bg-[#07090F]"
+      style={{ flex: 1, backgroundColor: "#07090F" }}
+    >
       <ScrollView
         className="flex-1 px-5"
         contentContainerStyle={{ paddingTop: 20, paddingBottom: 36 }}
@@ -279,6 +285,6 @@ export default function DashboardScreen() {
           </Pressable>
         </View>
       </ScrollView>
-    </SafeAreaView>
+    </StyledSafeAreaView>
   );
 }

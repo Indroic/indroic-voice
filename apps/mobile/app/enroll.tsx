@@ -9,6 +9,7 @@ import {
   View,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
+import { withUniwind } from "uniwind";
 import {
   AudioModule,
   useAudioStream,
@@ -41,6 +42,8 @@ import {
 const STREAM_SAMPLE_RATE = 16000;
 const LIVE_TEST_MIN_THRESHOLD = 0.5;
 const LIVE_TEST_MAX_THRESHOLD = 0.85;
+
+const StyledSafeAreaView = withUniwind(SafeAreaView);
 
 export default function EnrollScreen() {
   const [stepIndex, setStepIndex] = useState(0);
@@ -292,7 +295,11 @@ export default function EnrollScreen() {
   const canSaveProfile = pendingSamples >= REQUIRED_ENROLLMENT_SAMPLES;
 
   return (
-    <SafeAreaView className="flex-1 bg-[#07090F]" edges={["bottom"]}>
+    <StyledSafeAreaView
+      className="flex-1 bg-[#07090F]"
+      style={{ flex: 1, backgroundColor: "#07090F" }}
+      edges={["bottom"]}
+    >
       <ScrollView
         className="flex-1 px-5"
         contentContainerStyle={{ paddingTop: 16, paddingBottom: 40 }}
@@ -427,6 +434,6 @@ export default function EnrollScreen() {
           </View>
         </View>
       </ScrollView>
-    </SafeAreaView>
+    </StyledSafeAreaView>
   );
 }

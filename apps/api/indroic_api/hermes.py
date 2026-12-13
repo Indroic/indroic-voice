@@ -146,18 +146,27 @@ class HermesAdapter:
                 "Responde de forma natural y concisa para ser leída en voz alta (TTS).",
             ]
         )
-        args = [*self.settings.hermes_cli_args, "-p", prompt]
+        args = list(self.settings.hermes_cli_args)
+        use_stdin = "--query-file" in args and "-" in args
+        if not use_stdin:
+            args.extend(["-q", prompt])
         cwd = self.settings.hermes_workspace_dir or str(Path.cwd())
 
         process = await asyncio.create_subprocess_exec(
             self.settings.hermes_cli_bin,
             *args,
             cwd=cwd,
+            stdin=asyncio.subprocess.PIPE if use_stdin else None,
             stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.PIPE,
         )
 
         try:
+            if use_stdin and process.stdin is not None:
+                process.stdin.write(prompt.encode("utf-8"))
+                await process.stdin.drain()
+                process.stdin.close()
+
             assert process.stdout is not None
             while True:
                 chunk = await process.stdout.read(4096)
