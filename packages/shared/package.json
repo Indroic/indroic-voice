@@ -19,9 +19,6 @@
     "test": "node --test dist/__tests__/*.test.js",
     "clean": "rm -rf dist"
   },
-  "dependencies": {
-    "zod": "^4.6.7"
-  },
   "devDependencies": {
     "@types/node": "^22.0.0",
     "typescript": "^5.8.3"

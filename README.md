@@ -1,6 +1,6 @@
 # Indroic Voice
 
-Monorepo gestionado con **Turborepo** y **pnpm workspaces** para centralizar el ecosistema de asistente de voz personalizado conectado a **Hermes** (Android con biometría de voz local `sherpa-onnx`, puente HTTP+SSE y futuro cliente Linux/CachyOS).
+Monorepo gestionado con **Turborepo** y **pnpm workspaces** para centralizar el ecosistema de asistente de voz personalizado conectado a **Hermes** (Android con biometría de voz local `sherpa-onnx`, API Python con **HexCore + Darwin**, SDK TypeScript generado con **HeyAPI** y futuro cliente Linux/CachyOS).
 
 ## Arquitectura del Monorepo
 
@@ -12,10 +12,11 @@ indroic-voice/
 │   │   ├── modules/voice-engine/# Módulo nativo Kotlin (ForegroundService + sherpa-onnx arm64-v8a)
 │   │   ├── plugins/             # Expo Config Plugin (Theme.Transparent, ASSIST, arm64-v8a)
 │   │   └── src/                 # UI, SecureStore, SSE streaming, TTS
-│   ├── api/                     # Puente ligero HTTP + SSE con Bearer Auth hacia Hermes
+│   ├── api/                     # FastAPI (Python 3.15 + HexCore + Darwin) para identidad y SSE
 │   └── desktop/                 # Placeholder preparado para el cliente Linux (CachyOS)
 ├── packages/
-│   └── shared/                  # Tipos TypeScript, esquemas Zod y contratos SSE compartidos
+│   ├── api-sdk/                 # SDK TypeScript generado por HeyAPI desde apps/api/openapi.json
+│   └── shared/                  # Constantes y tipos locales (sin Zod ni contratos HTTP)
 ├── .github/workflows/
 │   └── build-apk.yml            # CI/CD: prebuild + compilación APK arm64-v8a en GitHub Actions
 ├── PLAN.md                      # Hoja de ruta en 4 fases
@@ -27,6 +28,7 @@ indroic-voice/
 
 - **Node.js** `>= 22`
 - **pnpm** `>= 10` (`corepack enable` o instalación global)
+- **Python 3.15** y **uv** para `apps/api` (`uv` descarga el intérprete desde `.python-version`)
 - Para compilar Android localmente (opcional; recomendado usar GitHub Actions): JDK 17 + Android SDK con `arm64-v8a`
 
 ## Comandos Principales (`pnpm` + `turbo`)
@@ -35,16 +37,22 @@ indroic-voice/
 # Instalar todas las dependencias del workspace
 pnpm install
 
-# Compilar todos los paquetes compartidos y la API
+# Compilar paquetes TypeScript (shared, api-sdk, desktop)
 pnpm build
 
 # Verificación de tipos estricta en todo el monorepo
 pnpm typecheck
 
-# Ejecutar tests unitarios y de contrato
+# Tests TypeScript (shared, api-sdk, desktop, mobile)
 pnpm test
 
-# Levantar el puente HTTP + SSE en local (desarrollo)
+# Tests de la API Python
+pnpm test:api
+
+# Exportar OpenAPI y regenerar el SDK con HeyAPI
+pnpm generate:sdk
+
+# Levantar la API Python (uvicorn + recarga) en local
 pnpm dev:api
 
 # Iniciar Metro para desarrollo de la app móvil
@@ -132,24 +140,26 @@ curl -L -o apps/mobile/assets/models/speaker/speaker_model.onnx \
 
 Al completar el flujo `/enroll` en la app Android (5 frases grabadas con tu voz), el módulo nativo guarda tu huella vocal normalizada en el almacenamiento privado de la app (`filesDir/owner_embedding.bin`).
 
-## Puente API + SSE (`apps/api`)
+## API Python + Darwin (`apps/api`)
 
 ```bash
 cp apps/api/.env.example apps/api/.env
-# Edita INDROIC_API_TOKEN y HERMES_UPSTREAM_CMD o HERMES_UPSTREAM_URL
+# Genera HEXCORE_DARWIN_SECRET_KEY para producción y ajusta Hermes/base de datos.
 pnpm dev:api
 ```
 
 Endpoints principales:
-- `GET /health` — estado del servicio.
-- `POST /v1/assistant/test` — verificación de conectividad y Bearer Token.
-- `POST /v1/assistant/stream` — recibe `{ transcript, sessionId, ... }` o audio en base64 y emite eventos SSE (`session`, `status`, `delta`, `done`, `error`).
+- `GET /health` y `GET /health/ready` — liveness/readiness.
+- `POST /auth/sign-in`, `POST /auth/refresh`, `POST /auth/sign-out`, `GET /auth/me` — identidad Darwin.
+- `POST /v1/voice/chat` — recibe `{ sessionId, text, device, timestamp }` con Bearer de Darwin y emite SSE (`token`, `status`, `done`, `error`).
+
+`apps/mobile` guarda los tokens Darwin en `expo-secure-store` y consume el endpoint SSE vía XMLHttpRequest (Hermes no soporta `TextDecoderStream`). Los tipos y la ruta salen de `@indroic-voice/api-sdk`, generado por HeyAPI; no hay Zod ni contratos HTTP duplicados.
 
 ## Compilación en la Nube (GitHub Actions)
 
 El workflow [`.github/workflows/build-apk.yml`](.github/workflows/build-apk.yml) ejecuta:
-1. Instalación con caché de `pnpm` y `turbo`.
-2. `pnpm turbo run typecheck test`.
+1. Instalación con caché de `pnpm`, `turbo` y `uv`.
+2. Tests de la API Python (`pytest`) y `pnpm turbo run build typecheck test`.
 3. `npx expo prebuild --platform android` dentro de `apps/mobile`.
 4. Compilación de Gradle **solo para `arm64-v8a`** (`-PreactNativeArchitectures=arm64-v8a`) y publicación del `.apk` como artefacto descargable.
 

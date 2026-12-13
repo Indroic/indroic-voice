@@ -21,7 +21,9 @@ import {
 } from "@indroic-voice/voice-engine";
 import { VoiceOrb } from "@/components/VoiceOrb";
 import { loadClientSettings } from "@/services/secureConfig";
-import { testHermesConnection } from "@/services/hermesStream";
+import { configureDarwin } from "@/services/darwin";
+import { checkServerHealth } from "@/services/voiceApi";
+import { useDarwinSession } from "@/hooks/useDarwin";
 
 type ConnectionState =
   | { status: "idle"; message: string }
@@ -31,6 +33,7 @@ type ConnectionState =
 
 export default function DashboardScreen() {
   const router = useRouter();
+  const session = useDarwinSession();
   const [engineStatus, setEngineStatus] = useState<VoiceEngineStatus | null>(null);
   const [serviceBusy, setServiceBusy] = useState(false);
   const [audioLevel, setAudioLevel] = useState(0);
@@ -56,15 +59,13 @@ export default function DashboardScreen() {
         return;
       }
 
-      setConnection({ status: "checking", message: "Comprobando Hermes..." });
+      configureDarwin(settings.serverUrl);
+      setConnection({ status: "checking", message: "Comprobando API..." });
       try {
-        const res = await testHermesConnection(
-          settings.serverUrl,
-          settings.bearerToken
-        );
+        const report = await checkServerHealth(settings.serverUrl);
         setConnection({
           status: "online",
-          message: `Conectado (${res.upstreamMode}, ${res.latencyMs}ms)`,
+          message: `API operativa (${report.status})`,
         });
       } catch (err) {
         setConnection({
@@ -218,7 +219,7 @@ export default function DashboardScreen() {
           </View>
         </View>
 
-        {/* Estado de conexión con Hermes */}
+        {/* Estado de conexión con la API */}
         <View className="mb-4 rounded-2xl border border-slate-800 bg-[#0F1420] p-4">
           <View className="flex-row items-center justify-between">
             <View className="flex-row items-center gap-2.5">
@@ -232,7 +233,7 @@ export default function DashboardScreen() {
                 }`}
               />
               <Text className="text-base font-semibold text-slate-100">
-                Conexión con Hermes
+                Conexión con la API
               </Text>
             </View>
             <Pressable
@@ -243,6 +244,13 @@ export default function DashboardScreen() {
             </Pressable>
           </View>
           <Text className="mt-2 text-xs text-slate-400">{connection.message}</Text>
+          <Text className="mt-1 text-xs text-slate-500">
+            {session.status === "loading"
+              ? "Comprobando sesión Darwin..."
+              : session.status === "authenticated"
+                ? `Sesión: ${session.me.email ?? session.me.username ?? session.me.actor_id}`
+                : "Sin sesión Darwin: inicia sesión en Ajustes"}
+          </Text>
         </View>
 
         {/* Acciones principales */}

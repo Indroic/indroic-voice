@@ -9,65 +9,66 @@ import {
   View,
 } from "react-native";
 import { useLocalSearchParams, useRouter } from "expo-router";
-import { useAudioRecorder, AudioModule, RecordingPresets } from "expo-audio";
-import * as FileSystem from "expo-file-system/legacy";
-import { addAudioLevelListener } from "@indroic-voice/voice-engine";
 import type { ClientSettings } from "@indroic-voice/shared";
+import type { VoiceChatRequest } from "@indroic-voice/api-sdk";
 import { VoiceOrb } from "@/components/VoiceOrb";
 import { loadClientSettings } from "@/services/secureConfig";
-import { streamHermesAssistant } from "@/services/hermesStream";
+import { configureDarwin } from "@/services/darwin";
+import { createSessionId, streamVoiceChat } from "@/services/voiceApi";
 import { speakResponse, stopSpeaking } from "@/services/tts";
+import { useDarwinSession } from "@/hooks/useDarwin";
 
 type OverlayMode = "idle" | "listening" | "thinking" | "speaking";
 
 export default function AssistantOverlayScreen() {
   const router = useRouter();
+  const session = useDarwinSession();
   const params = useLocalSearchParams<{
     trigger?: string;
     keyword?: string;
     similarity?: string;
   }>();
 
-  const recorder = useAudioRecorder(RecordingPresets.HIGH_QUALITY);
   const cancelStreamRef = useRef<(() => void) | null>(null);
   const sessionIdRef = useRef<string | undefined>(undefined);
 
   const [settings, setSettings] = useState<ClientSettings | null>(null);
   const [mode, setMode] = useState<OverlayMode>("idle");
-  const [audioLevel, setAudioLevel] = useState(0);
-  const [statusLabel, setStatusLabel] = useState("Listo para escuchar");
+  const [statusLabel, setStatusLabel] = useState("Listo para escribir tu consulta");
   const [promptInput, setPromptInput] = useState("");
   const [responseText, setResponseText] = useState("");
   const [errorText, setErrorText] = useState<string | null>(null);
 
   useEffect(() => {
-    void loadClientSettings().then(setSettings);
-
-    const sub = addAudioLevelListener((evt) => {
-      setAudioLevel(evt.level);
+    void loadClientSettings().then((cfg) => {
+      setSettings(cfg);
+      if (cfg.serverUrl) configureDarwin(cfg.serverUrl);
     });
 
     if (params.trigger === "wakeword") {
       setStatusLabel(
-        `Voz verificada (${params.similarity ?? "OK"}) — escuchando consulta...`
+        `Voz verificada (${params.similarity ?? "OK"}) — escribe tu consulta`
       );
-      void startVoiceCapture();
     }
 
     return () => {
-      sub.remove();
       cancelStreamRef.current?.();
       stopSpeaking();
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  const sendToHermes = (payload: {
-    transcript?: string;
-    audio?: { mimeType: "audio/mp4" | "audio/wav"; base64: string };
-  }) => {
+  const sendQuery = (text: string) => {
+    const clean = text.trim();
+    if (!clean) return;
+
     if (!settings?.serverUrl) {
-      setErrorText("Configura la URL del servidor y el Bearer Token en Ajustes.");
+      setErrorText("Configura la URL del servidor en Ajustes.");
+      setMode("idle");
+      return;
+    }
+    if (session.status !== "authenticated") {
+      setErrorText("Inicia sesión con tu cuenta Darwin en Ajustes.");
       setMode("idle");
       return;
     }
@@ -79,125 +80,61 @@ export default function AssistantOverlayScreen() {
     setMode("thinking");
     setStatusLabel("Conectando con Hermes...");
 
-    const parsedSimilarity = params.similarity
-      ? Number.parseFloat(params.similarity)
-      : undefined;
+    const request: VoiceChatRequest = {
+      sessionId: sessionIdRef.current ?? createSessionId(),
+      text: clean,
+      device: Platform.OS === "android" ? "android" : "linux",
+      timestamp: new Date().toISOString(),
+    };
+    sessionIdRef.current = request.sessionId;
 
-    cancelStreamRef.current = streamHermesAssistant(
-      settings.serverUrl,
-      settings.bearerToken,
-      {
-        transcript: payload.transcript,
-        audio: payload.audio,
-        sessionId: sessionIdRef.current,
-        platform: "android",
-        locale: settings.ttsLanguage,
-        wakeWordSimilarity:
-          parsedSimilarity !== undefined && !Number.isNaN(parsedSimilarity)
-            ? parsedSimilarity
-            : undefined,
-      },
-      {
-        onEvent: (evt) => {
-          if (evt.type === "session") {
-            sessionIdRef.current = evt.sessionId;
-          } else if (evt.type === "status") {
-            setStatusLabel(evt.message ?? `Estado: ${evt.stage}`);
-          } else if (evt.type === "delta") {
-            setMode("speaking");
-            setResponseText((prev) => prev + evt.text);
-          } else if (evt.type === "done") {
-            setStatusLabel("Respuesta completada");
-            const finalText = evt.fullText.trim();
-            if (finalText) {
-              setResponseText(finalText);
-              if (settings.ttsEnabled) {
-                setMode("speaking");
-                speakResponse(finalText, {
-                  language: settings.ttsLanguage,
-                  onDone: () => setMode("idle"),
-                  onError: () => setMode("idle"),
-                });
-              } else {
-                setMode("idle");
-              }
+    cancelStreamRef.current = streamVoiceChat(settings.serverUrl, request, {
+      onEvent: (event) => {
+        if (event.type === "status") {
+          setStatusLabel(event.message);
+        } else if (event.type === "token") {
+          setMode("speaking");
+          setResponseText((prev) => prev + event.content);
+        } else if (event.type === "done") {
+          setStatusLabel("Respuesta completada");
+          const finalText = event.fullText.trim();
+          if (finalText) {
+            setResponseText(finalText);
+            if (settings.ttsEnabled) {
+              setMode("speaking");
+              speakResponse(finalText, {
+                language: settings.ttsLanguage,
+                onDone: () => setMode("idle"),
+                onError: () => setMode("idle"),
+              });
             } else {
               setMode("idle");
             }
-          } else if (evt.type === "error") {
-            setErrorText(evt.message);
+          } else {
             setMode("idle");
           }
-        },
-        onError: (err) => {
-          setErrorText(err.message);
+        } else if (event.type === "error") {
+          setErrorText(event.message);
           setStatusLabel("Error en la consulta");
           setMode("idle");
-        },
-        onComplete: () => {
-          cancelStreamRef.current = null;
-        },
-      }
-    );
-  };
-
-  const startVoiceCapture = async () => {
-    try {
-      setErrorText(null);
-      stopSpeaking();
-      const perm = await AudioModule.requestRecordingPermissionsAsync();
-      if (!perm.granted) {
-        setErrorText("Permiso de micrófono necesario para grabar tu consulta.");
-        return;
-      }
-      await recorder.prepareToRecordAsync();
-      recorder.record();
-      setMode("listening");
-      setStatusLabel("Escuchando... toca el orbe para enviar");
-    } catch (err) {
-      setErrorText(
-        err instanceof Error ? err.message : "No se pudo iniciar la grabación."
-      );
-      setMode("idle");
-    }
-  };
-
-  const stopVoiceCaptureAndSend = async () => {
-    try {
-      await recorder.stop();
-      const uri = recorder.uri;
-      if (!uri) {
-        setErrorText("No se capturó ningún archivo de audio.");
+        }
+      },
+      onError: (err) => {
+        setErrorText(err.message);
+        setStatusLabel("Error en la consulta");
         setMode("idle");
-        return;
-      }
-      const base64 = await FileSystem.readAsStringAsync(uri, {
-        encoding: FileSystem.EncodingType.Base64,
-      });
-      await FileSystem.deleteAsync(uri, { idempotent: true });
-      sendToHermes({
-        audio: {
-          mimeType: uri.endsWith(".wav") ? "audio/wav" : "audio/mp4",
-          base64,
-        },
-      });
-    } catch (err) {
-      setErrorText(
-        err instanceof Error ? err.message : "Error enviando el audio."
-      );
-      setMode("idle");
-    }
+      },
+      onComplete: () => {
+        cancelStreamRef.current = null;
+      },
+    });
   };
 
   const handleOrbPress = () => {
-    if (mode === "listening") {
-      void stopVoiceCaptureAndSend();
-    } else if (mode === "speaking") {
+    if (mode === "speaking") {
       stopSpeaking();
       setMode("idle");
       setStatusLabel("Reproducción detenida");
-    } else {
-      void startVoiceCapture();
     }
   };
 
@@ -205,7 +142,7 @@ export default function AssistantOverlayScreen() {
     const clean = promptInput.trim();
     if (!clean) return;
     setPromptInput("");
-    sendToHermes({ transcript: clean });
+    sendQuery(clean);
   };
 
   const handleDismiss = () => {
@@ -246,16 +183,16 @@ export default function AssistantOverlayScreen() {
           className="my-4 items-center justify-center"
         >
           <VoiceOrb
-            audioLevel={mode === "listening" ? Math.max(0.18, audioLevel) : audioLevel}
+            audioLevel={mode === "speaking" ? 0.35 : 0.15}
             mode={mode}
             size={96}
           />
           <Text className="mt-1 text-xs text-slate-400">
-            {mode === "listening"
-              ? "Toca para enviar audio"
-              : mode === "speaking"
-                ? "Toca para silenciar TTS"
-                : "Toca el orbe para hablar"}
+            {mode === "speaking"
+              ? "Toca para silenciar TTS"
+              : mode === "thinking"
+                ? "Esperando respuesta de Hermes..."
+                : "La captura de audio se habilitará en la Fase 4"}
           </Text>
         </Pressable>
 
@@ -277,14 +214,16 @@ export default function AssistantOverlayScreen() {
           <TextInput
             value={promptInput}
             onChangeText={setPromptInput}
-            placeholder="O escribe una consulta rápida a Hermes..."
+            placeholder="Escribe una consulta rápida a Hermes..."
             placeholderTextColor="#64748B"
             onSubmitEditing={handleSendText}
             returnKeyType="send"
+            editable={mode !== "thinking"}
             className="flex-1 rounded-xl border border-slate-800 bg-[#07090F] px-3.5 py-3 text-sm text-slate-100"
           />
           <Pressable
             onPress={handleSendText}
+            disabled={mode === "thinking"}
             className="rounded-xl bg-sky-500 px-4 py-3"
           >
             <Text className="text-sm font-semibold text-slate-950">Enviar</Text>

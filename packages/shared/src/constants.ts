@@ -10,6 +10,8 @@ export const REQUIRED_ENROLLMENT_SAMPLES = 5 as const;
 export const OWNER_EMBEDDING_FILENAME = "owner_embedding.bin" as const;
 export const DEFAULT_WAKE_WORD = "Hola Indroic" as const;
 
+export const DEFAULT_TTS_LANGUAGE = "es-ES" as const;
+
 export const ENROLLMENT_PHRASES: readonly string[] = [
   "Hola Indroic, ¿cómo va todo hoy?",
   "Indroic, resume mis tareas pendientes del día.",
@@ -17,9 +19,3 @@ export const ENROLLMENT_PHRASES: readonly string[] = [
   "Indroic, recuérdame preparar el despliegue esta tarde.",
   "Hola Indroic, confirma que reconoces mi voz.",
 ] as const;
-
-export const API_ROUTES = {
-  health: "/health",
-  testConnection: "/v1/assistant/test",
-  assistantStream: "/v1/assistant/stream",
-} as const;

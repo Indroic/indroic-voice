@@ -1,0 +1,887 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "Indroic Voice API",
+    "version": "0.3.0"
+  },
+  "paths": {
+    "/health": {
+      "get": {
+        "tags": [
+          "health"
+        ],
+        "summary": "Liveness: el proceso responde",
+        "operationId": "_health_health_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HealthReport"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/health/ready": {
+      "get": {
+        "tags": [
+          "health"
+        ],
+        "summary": "Readiness: las dependencias responden",
+        "operationId": "_health_ready_health_ready_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HealthReport"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Alguna dependencia crítica no responde"
+          }
+        }
+      }
+    },
+    "/auth/verify-email": {
+      "post": {
+        "tags": [
+          "auth"
+        ],
+        "summary": "Verify Email",
+        "operationId": "verify_email_auth_verify_email_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/VerifyEmailRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": {
+                    "type": "boolean"
+                  },
+                  "type": "object",
+                  "title": "Response Verify Email Auth Verify Email Post"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/auth/sign-in": {
+      "post": {
+        "tags": [
+          "auth"
+        ],
+        "summary": "Sign In",
+        "description": "Autentica y abre la sesión. **El mismo endpoint para los dos transportes.**\n\nDevuelve `JSONResponse` a mano en vez de un modelo, porque hay que escribir cookies\nen la respuesta y para eso hace falta el objeto.",
+        "operationId": "sign_in_auth_sign_in_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SignInRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/auth/refresh": {
+      "post": {
+        "tags": [
+          "auth"
+        ],
+        "summary": "Refresh",
+        "description": "Rota la sesión.\n\n**Sin rate limit**, y no es un olvido: un cliente legítimo refresca cada dos minutos\n—el TTL del access token— así que un límite por IP cortaría a los usuarios detrás de\nun NAT compartido. La protección de este endpoint es la detección de reuso: un refresh\nrobado revoca la familia entera en el primer intento.",
+        "operationId": "refresh_auth_refresh_post",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/auth/sign-out": {
+      "post": {
+        "tags": [
+          "auth"
+        ],
+        "summary": "Sign Out",
+        "description": "Cierra la sesión en curso: revoca la fila **y** borra las cookies.\n\nLas dos cosas: borrar la cookie sin revocar deja el token vivo para quien lo haya\ncopiado, y revocar sin borrar la cookie le deja al navegador una credencial muerta\nque va a mandar en cada petición.",
+        "operationId": "sign_out_auth_sign_out_post",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SignedOutResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/auth/sign-out-everywhere": {
+      "post": {
+        "tags": [
+          "auth"
+        ],
+        "summary": "Sign Out Everywhere",
+        "description": "Revoca **todas** las sesiones del sujeto.\n\nNo se permite impersonado: es el flujo que la víctima ejecuta para echar a un\natacante, y dejar que un operador lo dispare desde una sesión impersonada le daría la\ncapacidad de expulsar al dueño de su propia cuenta.",
+        "operationId": "sign_out_everywhere_auth_sign_out_everywhere_post",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RevokedResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/auth/csrf": {
+      "get": {
+        "tags": [
+          "auth"
+        ],
+        "summary": "Csrf",
+        "description": "El valor anti-CSRF de la sesión por cookie en curso.\n\nPara el cliente que **no puede leer la cookie de CSRF**: una SPA en otro origen que la\nAPI (`document.cookie` sólo ve las cookies de su propio host). Lo pide al abrir la\npágina con una sesión ya existente y lo guarda **en memoria** — nunca en\n`localStorage`—; el sign-in y el refresh lo entregan además en la cabecera\n`X-CSRF-Token`, así que sólo hace falta acá cuando la página se recarga.\n\nEs seguro darlo: sólo un origen que el CORS permita puede leer la respuesta, y el valor\nno sirve sin la cookie de sesión que el navegador ya tiene. Es `HMAC(secreto, sid)`, el\nmismo cálculo que `emit_tokens`.\n\n**401 sin sesión por cookie.** Un cliente Bearer no hace CSRF —adjunta su token a\npropósito— y pedirlo es un error de uso, no algo que haya que contestar.",
+        "operationId": "csrf_auth_csrf_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CsrfTokenResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/auth/me": {
+      "get": {
+        "tags": [
+          "auth"
+        ],
+        "summary": "Me",
+        "description": "Quién sos. **Lee la fila del usuario**, y es la excepción deliberada al \"cero DB en\nel camino caliente\".\n\nEl mail no viaja en el token a propósito: es PII, y un access token que el cliente\nguarda —en `localStorage`, en el keychain, en un log de proxy— no es el lugar para\nponerla. La regla de no tocar la base vale para **cada petición autenticada**, no\npara el endpoint cuyo propósito es justamente devolver los datos del usuario.",
+        "operationId": "me_auth_me_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MeResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/auth/sessions": {
+      "get": {
+        "tags": [
+          "auth"
+        ],
+        "summary": "Sessions",
+        "description": "Las sesiones vivas del sujeto, para una pantalla de seguridad.\n\n**No devuelve el `token_hash`.** Es un hash, no el token, pero publicar el hash de\nuna credencial en una API no aporta nada y sí le da a un atacante con acceso de\nlectura el índice por el que buscar.",
+        "operationId": "sessions_auth_sessions_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/SessionInfo"
+                  },
+                  "type": "array",
+                  "title": "Response Sessions Auth Sessions Get"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/voice/chat": {
+      "post": {
+        "tags": [
+          "voice"
+        ],
+        "summary": "Chat de voz con streaming SSE",
+        "description": "Recibe una consulta ya transcrita y emite eventos SSE discriminados por `type`: `token`, `status`, `done` y `error`. Requiere un Bearer token emitido por Darwin (`/auth/sign-in`).",
+        "operationId": "voice_chat_v1_voice_chat_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/VoiceChatRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Flujo `text/event-stream` de `VoiceStreamEvent`.",
+            "content": {
+              "text/event-stream": {
+                "schema": {
+                  "$ref": "#/components/schemas/VoiceStreamEvent"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "CsrfTokenResponse": {
+        "properties": {
+          "csrf_token": {
+            "type": "string",
+            "title": "Csrf Token"
+          }
+        },
+        "type": "object",
+        "required": [
+          "csrf_token"
+        ],
+        "title": "CsrfTokenResponse",
+        "description": "La respuesta de `GET /auth/csrf`: el valor anti-CSRF de la sesión en curso.\n\nEs el mismo que trae la cookie de CSRF —`HMAC(secreto, sid)`, ver `derive_csrf_token`— y\nque las respuestas que la emiten repiten en la cabecera `X-CSRF-Token`."
+      },
+      "DependencyReport": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "ok",
+              "degraded",
+              "down"
+            ],
+            "title": "Status"
+          },
+          "latency_ms": {
+            "type": "number",
+            "title": "Latency Ms"
+          },
+          "detail": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Detail"
+          }
+        },
+        "type": "object",
+        "required": [
+          "name",
+          "status",
+          "latency_ms"
+        ],
+        "title": "DependencyReport",
+        "description": "Resultado de sondear una dependencia."
+      },
+      "HTTPValidationError": {
+        "properties": {
+          "detail": {
+            "items": {
+              "$ref": "#/components/schemas/ValidationError"
+            },
+            "type": "array",
+            "title": "Detail"
+          }
+        },
+        "type": "object",
+        "title": "HTTPValidationError"
+      },
+      "HealthReport": {
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "ok",
+              "degraded",
+              "down"
+            ],
+            "title": "Status"
+          },
+          "deep": {
+            "type": "boolean",
+            "title": "Deep",
+            "default": false
+          },
+          "dependencies": {
+            "items": {
+              "$ref": "#/components/schemas/DependencyReport"
+            },
+            "type": "array",
+            "title": "Dependencies"
+          }
+        },
+        "type": "object",
+        "required": [
+          "status"
+        ],
+        "title": "HealthReport",
+        "description": "Resultado global. `status` es el peor de las dependencias."
+      },
+      "MeResponse": {
+        "properties": {
+          "actor_id": {
+            "type": "string",
+            "title": "Actor Id"
+          },
+          "subject_id": {
+            "type": "string",
+            "title": "Subject Id"
+          },
+          "impersonating": {
+            "type": "boolean",
+            "title": "Impersonating",
+            "default": false
+          },
+          "email": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Email"
+          },
+          "username": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Username"
+          },
+          "status": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Status"
+          },
+          "roles": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Roles"
+          },
+          "scopes": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Scopes"
+          }
+        },
+        "type": "object",
+        "required": [
+          "actor_id",
+          "subject_id"
+        ],
+        "title": "MeResponse",
+        "description": "Quién sos, y **a nombre de quién** estás actuando.\n\n`actor_id` y `subject_id` separados incluso acá: un operador que impersona tiene que ver\nen su propia UI que está dentro de la cuenta de otro. Devolver un solo id haría que la\ninterfaz no pueda mostrarlo."
+      },
+      "RevokedResponse": {
+        "properties": {
+          "revoked": {
+            "type": "integer",
+            "title": "Revoked"
+          }
+        },
+        "type": "object",
+        "required": [
+          "revoked"
+        ],
+        "title": "RevokedResponse",
+        "description": "La respuesta de `POST /auth/sign-out-everywhere`: cuántas sesiones se revocaron."
+      },
+      "SessionInfo": {
+        "properties": {
+          "session_id": {
+            "type": "string",
+            "title": "Session Id"
+          },
+          "transport": {
+            "type": "string",
+            "title": "Transport"
+          },
+          "created_at": {
+            "type": "string",
+            "title": "Created At"
+          },
+          "expires_at": {
+            "type": "string",
+            "title": "Expires At"
+          },
+          "ip_address": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ip Address"
+          },
+          "last_seen_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Seen At"
+          },
+          "user_agent": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "User Agent"
+          },
+          "impersonated": {
+            "type": "boolean",
+            "title": "Impersonated"
+          },
+          "current": {
+            "type": "boolean",
+            "title": "Current"
+          }
+        },
+        "type": "object",
+        "required": [
+          "session_id",
+          "transport",
+          "created_at",
+          "expires_at",
+          "ip_address",
+          "user_agent",
+          "impersonated",
+          "current"
+        ],
+        "title": "SessionInfo",
+        "description": "Una fila de `GET /auth/sessions`, para una pantalla de seguridad."
+      },
+      "SessionResponse": {
+        "properties": {
+          "session_id": {
+            "type": "string",
+            "title": "Session Id"
+          },
+          "expires_in": {
+            "type": "integer",
+            "title": "Expires In"
+          },
+          "token_type": {
+            "type": "string",
+            "title": "Token Type",
+            "default": "Bearer"
+          },
+          "access_token": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Access Token"
+          },
+          "refresh_token": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Refresh Token"
+          }
+        },
+        "type": "object",
+        "required": [
+          "session_id",
+          "expires_in"
+        ],
+        "title": "SessionResponse",
+        "description": "La respuesta de un sign-in o un refresh.\n\nLos tokens son **opcionales** porque el camino de cookie no los devuelve: van en\n`Set-Cookie` y devolverlos además daría una copia que puede terminar en `localStorage`,\nque es justamente lo que `HttpOnly` evita."
+      },
+      "SignInRequest": {
+        "properties": {
+          "identifier": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Identifier"
+          },
+          "email": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Email"
+          },
+          "username": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Username"
+          },
+          "password": {
+            "type": "string",
+            "title": "Password"
+          }
+        },
+        "type": "object",
+        "required": [
+          "password"
+        ],
+        "title": "SignInRequest",
+        "description": "El cuerpo de `POST /auth/sign-in`.\n\nAcepta el identificador con **tres nombres**: `identifier`, que es el canónico desde 10.0,\nmás `email` y `username`. Los dos viejos no son cortesía: un cliente de 9.x manda\n`{\"email\": ..., \"password\": ...}`, y sin ellos ese cuerpo dejaría de validar y todo front\nexistente se rompería en el deploy.\n\nSon **tres campos opcionales más un validador**, y no un `validation_alias` con\n`AliasChoices`, que sería la forma corta. El motivo es concreto: FastAPI reconstruye el\ncampo al armar el parámetro de cuerpo, y en esa reconstrucción pydantic descarta el alias y\navisa con `UnsupportedFieldAttributeWarning` — en cada arranque de cada app que monte el\nrouter. La validación igual funcionaba, pero un warning que no se puede arreglar desde la\napp del consumidor es ruido permanente. De paso, esta forma deja decir **qué** falta en vez\nde un \"field required\" sobre un campo que el cliente no sabe que existe."
+      },
+      "SignedOutResponse": {
+        "properties": {
+          "signed_out": {
+            "type": "boolean",
+            "title": "Signed Out"
+          }
+        },
+        "type": "object",
+        "required": [
+          "signed_out"
+        ],
+        "title": "SignedOutResponse",
+        "description": "La respuesta de `POST /auth/sign-out`."
+      },
+      "ValidationError": {
+        "properties": {
+          "loc": {
+            "items": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "integer"
+                }
+              ]
+            },
+            "type": "array",
+            "title": "Location"
+          },
+          "msg": {
+            "type": "string",
+            "title": "Message"
+          },
+          "type": {
+            "type": "string",
+            "title": "Error Type"
+          },
+          "input": {
+            "title": "Input"
+          },
+          "ctx": {
+            "type": "object",
+            "title": "Context"
+          }
+        },
+        "type": "object",
+        "required": [
+          "loc",
+          "msg",
+          "type"
+        ],
+        "title": "ValidationError"
+      },
+      "VerifyEmailRequest": {
+        "properties": {
+          "email": {
+            "type": "string",
+            "title": "Email"
+          },
+          "code": {
+            "type": "string",
+            "title": "Code"
+          }
+        },
+        "type": "object",
+        "required": [
+          "email",
+          "code"
+        ],
+        "title": "VerifyEmailRequest"
+      },
+      "VoiceChatRequest": {
+        "properties": {
+          "sessionId": {
+            "type": "string",
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Sessionid"
+          },
+          "text": {
+            "type": "string",
+            "maxLength": 8000,
+            "minLength": 1,
+            "title": "Text"
+          },
+          "device": {
+            "type": "string",
+            "enum": [
+              "android",
+              "linux"
+            ],
+            "title": "Device"
+          },
+          "timestamp": {
+            "type": "string",
+            "minLength": 1,
+            "title": "Timestamp"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "sessionId",
+          "text",
+          "device",
+          "timestamp"
+        ],
+        "title": "VoiceChatRequest",
+        "description": "Consulta textual del asistente de voz."
+      },
+      "VoiceDoneEvent": {
+        "properties": {
+          "type": {
+            "type": "string",
+            "const": "done",
+            "title": "Type",
+            "default": "done"
+          },
+          "fullText": {
+            "type": "string",
+            "title": "Fulltext"
+          }
+        },
+        "type": "object",
+        "required": [
+          "fullText"
+        ],
+        "title": "VoiceDoneEvent"
+      },
+      "VoiceErrorEvent": {
+        "properties": {
+          "type": {
+            "type": "string",
+            "const": "error",
+            "title": "Type",
+            "default": "error"
+          },
+          "message": {
+            "type": "string",
+            "title": "Message"
+          }
+        },
+        "type": "object",
+        "required": [
+          "message"
+        ],
+        "title": "VoiceErrorEvent"
+      },
+      "VoiceStatusEvent": {
+        "properties": {
+          "type": {
+            "type": "string",
+            "const": "status",
+            "title": "Type",
+            "default": "status"
+          },
+          "message": {
+            "type": "string",
+            "title": "Message"
+          }
+        },
+        "type": "object",
+        "required": [
+          "message"
+        ],
+        "title": "VoiceStatusEvent"
+      },
+      "VoiceStreamEvent": {
+        "oneOf": [
+          {
+            "$ref": "#/components/schemas/VoiceTokenEvent"
+          },
+          {
+            "$ref": "#/components/schemas/VoiceStatusEvent"
+          },
+          {
+            "$ref": "#/components/schemas/VoiceDoneEvent"
+          },
+          {
+            "$ref": "#/components/schemas/VoiceErrorEvent"
+          }
+        ],
+        "title": "VoiceStreamEvent",
+        "description": "Unión discriminada por ``type`` de cada evento SSE de ``/v1/voice/chat``.",
+        "discriminator": {
+          "propertyName": "type",
+          "mapping": {
+            "done": "#/components/schemas/VoiceDoneEvent",
+            "error": "#/components/schemas/VoiceErrorEvent",
+            "status": "#/components/schemas/VoiceStatusEvent",
+            "token": "#/components/schemas/VoiceTokenEvent"
+          }
+        }
+      },
+      "VoiceTokenEvent": {
+        "properties": {
+          "type": {
+            "type": "string",
+            "const": "token",
+            "title": "Type",
+            "default": "token"
+          },
+          "content": {
+            "type": "string",
+            "title": "Content"
+          }
+        },
+        "type": "object",
+        "required": [
+          "content"
+        ],
+        "title": "VoiceTokenEvent"
+      }
+    }
+  }
+}

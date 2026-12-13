@@ -12,11 +12,14 @@
   },
   "scripts": {
     "dev": "turbo run dev",
-    "dev:api": "pnpm --filter @indroic-voice/api dev",
+    "dev:api": "uv run --directory apps/api uvicorn indroic_api.main:app --reload --host 0.0.0.0 --port 8787",
     "dev:mobile": "pnpm --filter @indroic-voice/mobile start",
     "build": "turbo run build",
     "typecheck": "turbo run typecheck",
     "test": "turbo run test",
+    "test:api": "uv run --directory apps/api pytest -q",
+    "export:openapi": "uv run --directory apps/api python -m indroic_api.export_openapi",
+    "generate:sdk": "pnpm export:openapi && pnpm --filter @indroic-voice/api-sdk generate",
     "clean": "turbo run clean && rm -rf .turbo",
     "prebuild:android": "pnpm --filter @indroic-voice/mobile prebuild:android"
   },

@@ -53,6 +53,17 @@ jobs:
       - name: Install dependencies
         run: pnpm install --no-frozen-lockfile
 
+      - name: Setup uv (Python 3.15)
+        uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: true
+
+      - name: Install Python API dependencies
+        run: uv sync --directory apps/api --locked
+
+      - name: Run Python API tests
+        run: uv run --directory apps/api pytest -q
+
       - name: Run build, typecheck and tests
         run: pnpm turbo run build typecheck test
 
@@ -108,7 +119,7 @@ jobs:
         run: pnpm install --no-frozen-lockfile
 
       - name: Build workspace dependencies
-        run: pnpm turbo run build --filter=@indroic-voice/shared
+        run: pnpm turbo run build --filter=@indroic-voice/shared --filter=@indroic-voice/api-sdk
 
       - name: Cache sherpa-onnx models
         uses: actions/cache@v4

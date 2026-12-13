@@ -4,9 +4,24 @@ import { Stack, useRouter } from "expo-router";
 import { StatusBar } from "expo-status-bar";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 import { addWakeWordVerifiedListener } from "@indroic-voice/voice-engine";
+import { loadClientSettings } from "@/services/secureConfig";
+import { configureDarwin, disposeDarwin } from "@/services/darwin";
 
 export default function RootLayout() {
   const router = useRouter();
+
+  useEffect(() => {
+    let cancelled = false;
+    void loadClientSettings().then((settings) => {
+      if (!cancelled && settings.serverUrl) {
+        configureDarwin(settings.serverUrl);
+      }
+    });
+    return () => {
+      cancelled = true;
+      disposeDarwin();
+    };
+  }, []);
 
   useEffect(() => {
     const sub = addWakeWordVerifiedListener((evt) => {

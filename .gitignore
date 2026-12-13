@@ -49,3 +49,12 @@ npm-debug.log*
 pnpm-debug.log*
 .vscode/
 .idea/
+
+# Python / uv (apps/api)
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.ruff_cache/
+.venv/
+apps/api/data/
+apps/api/.env

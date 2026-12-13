@@ -1,44 +1,43 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import {
-  AssistantTurnRequestSchema,
-  ClientSettingsSchema,
+  DEFAULT_CLIENT_SETTINGS,
   DEFAULT_SIMILARITY_THRESHOLD,
-  consumeSseBuffer,
-  formatSseEvent,
-  parseSseBlock,
+  MAX_SIMILARITY_THRESHOLD,
+  MIN_SIMILARITY_THRESHOLD,
+  normalizeClientSettings,
 } from "../index.js";
 
-describe("@indroic-voice/shared contracts", () => {
-  it("validates default client settings", () => {
-    const parsed = ClientSettingsSchema.parse({});
+describe("@indroic-voice/shared client settings", () => {
+  it("uses safe defaults when no settings are provided", () => {
+    const parsed = normalizeClientSettings({});
+    assert.deepEqual(parsed, DEFAULT_CLIENT_SETTINGS);
     assert.equal(parsed.similarityThreshold, DEFAULT_SIMILARITY_THRESHOLD);
     assert.equal(parsed.ttsEnabled, true);
     assert.equal(parsed.serverUrl, "");
   });
 
-  it("requires either transcript or audio in AssistantTurnRequest", () => {
-    assert.throws(() => AssistantTurnRequestSchema.parse({ platform: "android" }));
-    const ok = AssistantTurnRequestSchema.parse({
-      transcript: "Hola Indroic",
-      platform: "android",
+  it("trims the server URL and keeps http(s) values", () => {
+    const parsed = normalizeClientSettings({
+      serverUrl: "  https://voice.example.com  ",
     });
-    assert.equal(ok.transcript, "Hola Indroic");
+    assert.equal(parsed.serverUrl, "https://voice.example.com");
   });
 
-  it("round-trips SSE events and incremental buffers", () => {
-    const wire =
-      formatSseEvent({ type: "session", sessionId: "sess-1" }) +
-      formatSseEvent({ type: "delta", text: "Hola " }) +
-      "event: delta\ndata: {\"type\":\"delta\",\"text\":\"parcial";
+  it("discards invalid server URLs instead of persisting them", () => {
+    const parsed = normalizeClientSettings({ serverUrl: "voice.example.com" });
+    assert.equal(parsed.serverUrl, "");
+  });
 
-    const { events, remainder } = consumeSseBuffer(wire);
-    assert.equal(events.length, 2);
-    assert.equal(events[0]?.type, "session");
-    assert.equal(events[1]?.type, "delta");
-    assert.ok(remainder.includes("parcial"));
-
-    const tail = parseSseBlock(remainder + "\"}\n\n");
-    assert.deepEqual(tail, { type: "delta", text: "parcial" });
+  it("clamps the biometric threshold to the supported range", () => {
+    assert.equal(
+      normalizeClientSettings({ similarityThreshold: 0.99 })
+        .similarityThreshold,
+      MAX_SIMILARITY_THRESHOLD
+    );
+    assert.equal(
+      normalizeClientSettings({ similarityThreshold: 0.1 }).similarityThreshold,
+      MIN_SIMILARITY_THRESHOLD
+    );
   });
 });
