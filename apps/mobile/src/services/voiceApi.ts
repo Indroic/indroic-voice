@@ -10,6 +10,7 @@ import {
 } from "@indroic-voice/api-sdk/sse";
 import {
   getDarwinAuthHeaders,
+  isDarwinSessionDead,
   normalizeServerUrl,
   refreshDarwinSession,
 } from "@/services/darwin";
@@ -153,9 +154,13 @@ export function streamVoiceChat(
               .then(() => {
                 if (!cancelled) start(false);
               })
-              .catch(() => {
+              .catch((error) => {
                 finishError(
-                  new Error("La sesión expiró. Vuelve a iniciar sesión.")
+                  new Error(
+                    isDarwinSessionDead(error)
+                      ? "La sesión fue revocada por seguridad. Inicia sesión de nuevo en Ajustes."
+                      : "La sesión expiró. Vuelve a iniciar sesión en Ajustes."
+                  )
                 );
               });
             return;

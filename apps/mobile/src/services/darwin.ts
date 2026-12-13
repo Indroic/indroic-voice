@@ -2,6 +2,7 @@ import * as SecureStore from "expo-secure-store";
 import {
   BearerTransport,
   createDarwinClient,
+  isSessionDead,
   type DarwinClient,
   type SessionState,
   type TokenStorage,
@@ -142,10 +143,23 @@ export async function signOutDarwin(): Promise<void> {
   await runtime.client.signOut();
 }
 
+export function isDarwinSessionDead(error: unknown): boolean {
+  return isSessionDead(error);
+}
+
 export async function refreshDarwinSession(): Promise<void> {
   const runtime = activeRuntime;
   if (!runtime) return;
-  await runtime.client.refresh();
+  try {
+    await runtime.client.refresh();
+  } catch (error) {
+    if (isSessionDead(error)) {
+      await runtime.transport.clear();
+      sessionSnapshot = UNAUTHENTICATED;
+      notifySession();
+    }
+    throw error;
+  }
 }
 
 export async function getDarwinAuthHeaders(): Promise<Record<string, string>> {

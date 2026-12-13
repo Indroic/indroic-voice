@@ -33,7 +33,7 @@
 - [x] Implementar `POST /v1/voice/chat` autenticado con SSE tipado (`token`, `status`, `done`, `error`), rate limit por sujeto/IP y adaptador Hermes (`mock`/`http`/`command`).
 - [x] Exportar `openapi.json` sin base de datos y generar `@indroic-voice/api-sdk` con **HeyAPI** (SSE incluido, sin Zod).
 - [x] Retirar Zod y contratos HTTP duplicados de `@indroic-voice/shared` (solo constantes/tipos locales).
-- [x] Migrar `apps/mobile` a Darwin (`expo-secure-store` + `BearerTransport`), sesión React y streaming SSE por XMLHttpRequest para Hermes/React Native.
+- [x] Migrar `apps/mobile` a Darwin (`expo-secure-store` + `BearerTransport` + `isSessionDead`), sesión React (`useSyncExternalStore`), captura rápida por voz (`SpeechRecognizer` nativo + `onAudioLevel` en `/assistant`) y streaming SSE tipado vía `@indroic-voice/api-sdk`.
 - [ ] Validar el flujo completo en dispositivo físico: sign-in Darwin, refresh a los 120 s, reconexión SSE y TTS; documentar la latencia real.
 
 ## Fase 4: CI/CD en GitHub Actions, Captura de Voz Completa y Cliente Desktop (CachyOS)

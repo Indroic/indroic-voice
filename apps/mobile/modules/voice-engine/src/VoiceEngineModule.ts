@@ -3,6 +3,8 @@ import {
   DEFAULT_SIMILARITY_THRESHOLD,
   type AudioLevelEvent,
   type EnrollSampleResult,
+  type SpeechErrorEvent,
+  type SpeechResultEvent,
   type VoiceEngineStatus,
   type VoiceProfileResult,
   type WakeWordRejectedEvent,
@@ -13,13 +15,20 @@ import type { EventSubscription } from "./VoiceEngine.types";
 interface NativeVoiceEngineModule {
   startService(): Promise<void>;
   stopService(): Promise<void>;
+  startSpeechRecognition(language?: string): Promise<void>;
+  stopSpeechRecognition(): Promise<void>;
   enrollVoiceSample(audioPath: string): Promise<EnrollSampleResult>;
   resetEnrollment(): Promise<void>;
   saveVoiceProfile(): Promise<VoiceProfileResult>;
   setSimilarityThreshold(value: number): Promise<void>;
   getStatus(): Promise<VoiceEngineStatus>;
   addListener?(
-    eventName: "onWakeWordVerified" | "onWakeWordRejected" | "onAudioLevel",
+    eventName:
+      | "onWakeWordVerified"
+      | "onWakeWordRejected"
+      | "onAudioLevel"
+      | "onSpeechResult"
+      | "onSpeechError",
     listener: (payload: unknown) => void
   ): EventSubscription;
 }
@@ -52,6 +61,20 @@ export async function startService(): Promise<void> {
 export async function stopService(): Promise<void> {
   if (!nativeModule) return;
   await nativeModule.stopService();
+}
+
+export async function startSpeechRecognition(language?: string): Promise<void> {
+  if (!nativeModule) {
+    throw new Error(
+      "SpeechRecognizer nativo no disponible fuera del build Android."
+    );
+  }
+  await nativeModule.startSpeechRecognition(language);
+}
+
+export async function stopSpeechRecognition(): Promise<void> {
+  if (!nativeModule) return;
+  await nativeModule.stopSpeechRecognition();
 }
 
 export async function enrollVoiceSample(
@@ -117,5 +140,27 @@ export function addAudioLevelListener(
   }
   return nativeModule.addListener("onAudioLevel", (payload) => {
     listener(payload as AudioLevelEvent);
+  });
+}
+
+export function addSpeechResultListener(
+  listener: (event: SpeechResultEvent) => void
+): EventSubscription {
+  if (!nativeModule?.addListener) {
+    return { remove: () => undefined };
+  }
+  return nativeModule.addListener("onSpeechResult", (payload) => {
+    listener(payload as SpeechResultEvent);
+  });
+}
+
+export function addSpeechErrorListener(
+  listener: (event: SpeechErrorEvent) => void
+): EventSubscription {
+  if (!nativeModule?.addListener) {
+    return { remove: () => undefined };
+  }
+  return nativeModule.addListener("onSpeechError", (payload) => {
+    listener(payload as SpeechErrorEvent);
   });
 }

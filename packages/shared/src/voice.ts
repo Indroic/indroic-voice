@@ -36,3 +36,15 @@ export interface VoiceEngineStatus {
   sherpaReady: boolean;
   abi: string;
 }
+
+export interface SpeechResultEvent {
+  text: string;
+  isFinal: boolean;
+  timestampMs: number;
+}
+
+export interface SpeechErrorEvent {
+  code: number;
+  message: string;
+  timestampMs: number;
+}

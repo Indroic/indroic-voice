@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import {
   KeyboardAvoidingView,
   Platform,
@@ -9,6 +9,14 @@ import {
   View,
 } from "react-native";
 import { useLocalSearchParams, useRouter } from "expo-router";
+import {
+  addAudioLevelListener,
+  addSpeechErrorListener,
+  addSpeechResultListener,
+  isVoiceEngineAvailable,
+  startSpeechRecognition,
+  stopSpeechRecognition,
+} from "@indroic-voice/voice-engine";
 import type { ClientSettings } from "@indroic-voice/shared";
 import type { VoiceChatRequest } from "@indroic-voice/api-sdk";
 import { VoiceOrb } from "@/components/VoiceOrb";
@@ -31,43 +39,35 @@ export default function AssistantOverlayScreen() {
 
   const cancelStreamRef = useRef<(() => void) | null>(null);
   const sessionIdRef = useRef<string | undefined>(undefined);
+  const settingsRef = useRef<ClientSettings | null>(null);
+  const sessionStatusRef = useRef(session.status);
+  const autoListenStartedRef = useRef(false);
 
   const [settings, setSettings] = useState<ClientSettings | null>(null);
   const [mode, setMode] = useState<OverlayMode>("idle");
-  const [statusLabel, setStatusLabel] = useState("Listo para escribir tu consulta");
+  const [audioLevel, setAudioLevel] = useState(0.15);
+  const [statusLabel, setStatusLabel] = useState(
+    "Toca el orbe para hablar o escribe tu consulta"
+  );
   const [promptInput, setPromptInput] = useState("");
   const [responseText, setResponseText] = useState("");
   const [errorText, setErrorText] = useState<string | null>(null);
 
   useEffect(() => {
-    void loadClientSettings().then((cfg) => {
-      setSettings(cfg);
-      if (cfg.serverUrl) configureDarwin(cfg.serverUrl);
-    });
+    sessionStatusRef.current = session.status;
+  }, [session.status]);
 
-    if (params.trigger === "wakeword") {
-      setStatusLabel(
-        `Voz verificada (${params.similarity ?? "OK"}) — escribe tu consulta`
-      );
-    }
-
-    return () => {
-      cancelStreamRef.current?.();
-      stopSpeaking();
-    };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
-
-  const sendQuery = (text: string) => {
+  const sendQuery = useCallback((text: string) => {
     const clean = text.trim();
     if (!clean) return;
 
-    if (!settings?.serverUrl) {
+    const currentSettings = settingsRef.current;
+    if (!currentSettings?.serverUrl) {
       setErrorText("Configura la URL del servidor en Ajustes.");
       setMode("idle");
       return;
     }
-    if (session.status !== "authenticated") {
+    if (sessionStatusRef.current !== "authenticated") {
       setErrorText("Inicia sesión con tu cuenta Darwin en Ajustes.");
       setMode("idle");
       return;
@@ -75,6 +75,7 @@ export default function AssistantOverlayScreen() {
 
     cancelStreamRef.current?.();
     stopSpeaking();
+    void stopSpeechRecognition();
     setErrorText(null);
     setResponseText("");
     setMode("thinking");
@@ -88,53 +89,157 @@ export default function AssistantOverlayScreen() {
     };
     sessionIdRef.current = request.sessionId;
 
-    cancelStreamRef.current = streamVoiceChat(settings.serverUrl, request, {
-      onEvent: (event) => {
-        if (event.type === "status") {
-          setStatusLabel(event.message);
-        } else if (event.type === "token") {
-          setMode("speaking");
-          setResponseText((prev) => prev + event.content);
-        } else if (event.type === "done") {
-          setStatusLabel("Respuesta completada");
-          const finalText = event.fullText.trim();
-          if (finalText) {
-            setResponseText(finalText);
-            if (settings.ttsEnabled) {
-              setMode("speaking");
-              speakResponse(finalText, {
-                language: settings.ttsLanguage,
-                onDone: () => setMode("idle"),
-                onError: () => setMode("idle"),
-              });
+    cancelStreamRef.current = streamVoiceChat(
+      currentSettings.serverUrl,
+      request,
+      {
+        onEvent: (event) => {
+          if (event.type === "status") {
+            setStatusLabel(event.message);
+          } else if (event.type === "token") {
+            setMode("speaking");
+            setResponseText((prev) => prev + event.content);
+          } else if (event.type === "done") {
+            setStatusLabel("Respuesta completada");
+            const finalText = event.fullText.trim();
+            if (finalText) {
+              setResponseText(finalText);
+              if (currentSettings.ttsEnabled) {
+                setMode("speaking");
+                speakResponse(finalText, {
+                  language: currentSettings.ttsLanguage,
+                  onDone: () => setMode("idle"),
+                  onError: () => setMode("idle"),
+                });
+              } else {
+                setMode("idle");
+              }
             } else {
               setMode("idle");
             }
-          } else {
+          } else if (event.type === "error") {
+            setErrorText(event.message);
+            setStatusLabel("Error en la consulta");
             setMode("idle");
           }
-        } else if (event.type === "error") {
-          setErrorText(event.message);
+        },
+        onError: (err) => {
+          setErrorText(err.message);
           setStatusLabel("Error en la consulta");
           setMode("idle");
-        }
-      },
-      onError: (err) => {
-        setErrorText(err.message);
-        setStatusLabel("Error en la consulta");
+        },
+        onComplete: () => {
+          cancelStreamRef.current = null;
+        },
+      }
+    );
+  }, []);
+
+  const beginVoiceListening = useCallback(
+    async (language?: string) => {
+      if (!isVoiceEngineAvailable()) {
+        setStatusLabel("Dictado nativo no disponible — escribe tu consulta");
+        return;
+      }
+      cancelStreamRef.current?.();
+      stopSpeaking();
+      setErrorText(null);
+      setMode("listening");
+      setStatusLabel("Escuchando tu consulta...");
+      try {
+        await startSpeechRecognition(
+          language ?? settingsRef.current?.ttsLanguage ?? "es-ES"
+        );
+      } catch (err) {
         setMode("idle");
-      },
-      onComplete: () => {
-        cancelStreamRef.current = null;
-      },
+        setStatusLabel("No se pudo iniciar el dictado");
+        setErrorText(
+          err instanceof Error
+            ? err.message
+            : "Error iniciando SpeechRecognizer."
+        );
+      }
+    },
+    []
+  );
+
+  useEffect(() => {
+    const audioSub = addAudioLevelListener((evt) => {
+      setAudioLevel(evt.level);
     });
-  };
+
+    const speechResultSub = addSpeechResultListener((evt) => {
+      const clean = evt.text.trim();
+      if (!clean) {
+        if (evt.isFinal) {
+          setMode("idle");
+          setStatusLabel("No se captó voz — intenta de nuevo o escribe");
+        }
+        return;
+      }
+
+      if (evt.isFinal) {
+        setPromptInput("");
+        sendQuery(clean);
+      } else {
+        setPromptInput(clean);
+        setStatusLabel(`Escuchando: "${clean}"`);
+      }
+    });
+
+    const speechErrorSub = addSpeechErrorListener((evt) => {
+      setMode("idle");
+      setStatusLabel(evt.message);
+      if (evt.code !== 7 && evt.code !== 6) {
+        setErrorText(evt.message);
+      }
+    });
+
+    void loadClientSettings().then((cfg) => {
+      settingsRef.current = cfg;
+      setSettings(cfg);
+      if (cfg.serverUrl) configureDarwin(cfg.serverUrl);
+
+      if (params.trigger === "wakeword" && !autoListenStartedRef.current) {
+        autoListenStartedRef.current = true;
+        if (isVoiceEngineAvailable()) {
+          setStatusLabel(
+            `Voz verificada (${params.similarity ?? "OK"}) — escuchando...`
+          );
+          void beginVoiceListening(cfg.ttsLanguage);
+        } else {
+          setStatusLabel(
+            `Voz verificada (${params.similarity ?? "OK"}) — escribe tu consulta`
+          );
+        }
+      }
+    });
+
+    return () => {
+      audioSub.remove();
+      speechResultSub.remove();
+      speechErrorSub.remove();
+      cancelStreamRef.current?.();
+      stopSpeaking();
+      void stopSpeechRecognition();
+    };
+  }, [beginVoiceListening, params.similarity, params.trigger, sendQuery]);
 
   const handleOrbPress = () => {
     if (mode === "speaking") {
       stopSpeaking();
       setMode("idle");
       setStatusLabel("Reproducción detenida");
+      return;
+    }
+    if (mode === "listening") {
+      void stopSpeechRecognition();
+      setMode("idle");
+      setStatusLabel("Dictado detenido");
+      return;
+    }
+    if (mode === "idle") {
+      void beginVoiceListening(settings?.ttsLanguage);
     }
   };
 
@@ -148,8 +253,16 @@ export default function AssistantOverlayScreen() {
   const handleDismiss = () => {
     cancelStreamRef.current?.();
     stopSpeaking();
+    void stopSpeechRecognition();
     router.back();
   };
+
+  const orbLevel =
+    mode === "listening"
+      ? Math.max(0.18, audioLevel)
+      : mode === "speaking"
+        ? Math.max(0.32, audioLevel)
+        : Math.max(0.1, audioLevel * 0.6);
 
   return (
     <KeyboardAvoidingView
@@ -164,11 +277,13 @@ export default function AssistantOverlayScreen() {
         </View>
 
         <View className="flex-row items-center justify-between">
-          <View>
+          <View className="flex-1 pr-3">
             <Text className="text-xs font-semibold uppercase tracking-widest text-sky-400">
               Indroic Overlay
             </Text>
-            <Text className="text-xs text-slate-400">{statusLabel}</Text>
+            <Text className="text-xs text-slate-400" numberOfLines={2}>
+              {statusLabel}
+            </Text>
           </View>
           <Pressable
             onPress={handleDismiss}
@@ -182,17 +297,15 @@ export default function AssistantOverlayScreen() {
           onPress={handleOrbPress}
           className="my-4 items-center justify-center"
         >
-          <VoiceOrb
-            audioLevel={mode === "speaking" ? 0.35 : 0.15}
-            mode={mode}
-            size={96}
-          />
+          <VoiceOrb audioLevel={orbLevel} mode={mode} size={96} />
           <Text className="mt-1 text-xs text-slate-400">
             {mode === "speaking"
               ? "Toca para silenciar TTS"
-              : mode === "thinking"
-                ? "Esperando respuesta de Hermes..."
-                : "La captura de audio se habilitará en la Fase 4"}
+              : mode === "listening"
+                ? "Escuchando voz... toca para detener"
+                : mode === "thinking"
+                  ? "Esperando respuesta de Hermes..."
+                  : "Toca el orbe para dictar por voz"}
           </Text>
         </Pressable>
 
