@@ -16,14 +16,15 @@
 - [x] Implementar las 4 pantallas en TypeScript:
   - `/` (Dashboard: interruptor del servicio, estado de conexión y prueba manual).
   - `/assistant` (Overlay flotante sobre cualquier app con orbe reactivo, streaming SSE y TTS con `expo-speech`).
-  - `/enroll` (Enrolamiento guiado de 5 frases, generación de `owner_embedding.bin`, slider de umbral y prueba en vivo).
+  - `/enroll` (Enrolamiento guiado de 5 frases en WAV PCM 16kHz mono, generación de `owner_embedding.bin`, slider de umbral 0.50–0.85 y prueba en vivo con puntaje de similitud, incluyendo descartes).
   - `/settings` (URL del servidor, Bearer Token en `expo-secure-store`, umbral biométrico y toggle TTS).
 
 ## Fase 3: Módulo Nativo `voice-engine` (Kotlin + `sherpa-onnx` arm64-v8a) y Biometría Local
 - [x] Crear el módulo Expo Modules API en `apps/mobile/modules/voice-engine` encapsulado en Kotlin.
-- [x] Implementar `VoiceForegroundService` con captura PCM 16000Hz mono de bajo consumo, medidor de nivel (`onAudioLevel`) y buffer circular para verificación de locutor.
-- [x] Implementar `SpeakerProfileStore` (`owner_embedding.bin`, promedio normalizado L2 de muestras y similitud del coseno con umbral por defecto `0.65`) y descarte silencioso cuando no coincide la voz del propietario.
-- [x] Implementar `SherpaOnnxPipeline` listo para enlazar `KeywordSpotter` y `SpeakerEmbeddingExtractor` con `sherpa-onnx-arm64.aar` y los modelos `.onnx`.
+- [x] Implementar `VoiceTriggerService` (ForegroundService) con captura PCM 16000Hz mono de bajo consumo, medidor de nivel (`onAudioLevel`) y buffer circular en memoria de 2.5s para verificación de locutor.
+- [x] Implementar `SpeakerProfileStore` (`owner_embedding.bin`, promedio normalizado L2 de muestras y similitud del coseno con umbral por defecto `0.65`) y descarte silencioso cuando no coincide la voz del propietario, con evento de diagnóstico `onWakeWordRejected` para calibrar `/enroll`.
+- [x] Implementar `SherpaOnnxPipeline` listo para enlazar `KeywordSpotter` y `SpeakerEmbeddingExtractor` con `sherpa-onnx-arm64.aar` y los modelos `.onnx` (constructores/config robustos vía reflexión y remuestreo a 16kHz).
+- [x] Añadir `apps/mobile/scripts/download-models.sh` para descargar el modelo KWS y el de Speaker Verification (`wespeaker`/`3dspeaker`) en `assets/models/`, manteniendo los `.onnx` fuera de Git.
 - [ ] Descargar/empaquetar los pesos `.onnx` definitivos (wake word + `3dspeaker`/`wespeaker`), validar métricas reales de tasa de falsos positivos/negativos en dispositivo físico Android `arm64-v8a` y calibrar el umbral óptimo.
 
 ## Fase 4: CI/CD en GitHub Actions, Captura de Voz Completa y Cliente Desktop (CachyOS)

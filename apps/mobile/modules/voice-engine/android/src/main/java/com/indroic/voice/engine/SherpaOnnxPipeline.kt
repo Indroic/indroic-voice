@@ -32,6 +32,14 @@ class SherpaOnnxPipeline(private val context: Context) {
   var isSherpaReady: Boolean = false
     private set
 
+  @Volatile
+  var isKeywordSpotterReady: Boolean = false
+    private set
+
+  @Volatile
+  var isSpeakerModelReady: Boolean = false
+    private set
+
   private val pipelineLock = Any()
 
   fun initialize(): Boolean = synchronized(pipelineLock) {
@@ -39,6 +47,8 @@ class SherpaOnnxPipeline(private val context: Context) {
 
     val kwsReady = tryInitKeywordSpotter()
     val speakerReady = tryInitSpeakerExtractor()
+    isKeywordSpotterReady = kwsReady
+    isSpeakerModelReady = speakerReady
     isSherpaReady = kwsReady && speakerReady
     Log.i(TAG, "SherpaOnnxPipeline init -> kws=$kwsReady, speaker=$speakerReady")
     isSherpaReady
@@ -66,41 +76,107 @@ class SherpaOnnxPipeline(private val context: Context) {
     return target.absolutePath
   }
 
+  /**
+   * Asigna una propiedad de una config de sherpa-onnx intentando primero el setter de Kotlin
+   * (`setXxx`) y, si no existe, el campo público/declarado (API Java antigua).
+   */
+  private fun assignProperty(target: Any, property: String, value: Any?, type: Class<*>? = null) {
+    val setterName = "set" + property.replaceFirstChar { it.uppercaseChar() }
+    val setter = target.javaClass.methods.firstOrNull { method ->
+      method.name == setterName &&
+        method.parameterCount == 1 &&
+        (type == null || method.parameterTypes[0].isAssignableFrom(type) || method.parameterTypes[0] == type)
+    }
+    if (setter != null) {
+      setter.invoke(target, value)
+      return
+    }
+
+    val field = target.javaClass.fields.firstOrNull { it.name == property }
+      ?: target.javaClass.declaredFields.firstOrNull { it.name == property }
+    if (field != null) {
+      field.isAccessible = true
+      field.set(target, value)
+      return
+    }
+
+    throw NoSuchMethodException("No se pudo asignar '$property' en ${target.javaClass.name}")
+  }
+
+  private fun readProperty(target: Any, property: String): Any? {
+    val getterName = "get" + property.replaceFirstChar { it.uppercaseChar() }
+    val getter = target.javaClass.methods.firstOrNull {
+      it.name == getterName && it.parameterCount == 0
+    }
+    if (getter != null) return getter.invoke(target)
+
+    val field = target.javaClass.fields.firstOrNull { it.name == property }
+      ?: target.javaClass.declaredFields.firstOrNull { it.name == property }
+    field?.isAccessible = true
+    return field?.get(target)
+  }
+
   private fun tryInitKeywordSpotter(): Boolean {
     return try {
-      val encoder = "$KWS_ASSET_DIR/encoder.onnx"
-      val decoder = "$KWS_ASSET_DIR/decoder.onnx"
-      val joiner = "$KWS_ASSET_DIR/joiner.onnx"
-      val tokens = "$KWS_ASSET_DIR/tokens.txt"
-      val keywords = "$KWS_ASSET_DIR/keywords.txt"
-      if (!assetExists(encoder) || !assetExists(tokens) || !assetExists(keywords)) {
+      val encoderAsset = "$KWS_ASSET_DIR/encoder.onnx"
+      val decoderAsset = "$KWS_ASSET_DIR/decoder.onnx"
+      val joinerAsset = "$KWS_ASSET_DIR/joiner.onnx"
+      val tokensAsset = "$KWS_ASSET_DIR/tokens.txt"
+      val keywordsAsset = "$KWS_ASSET_DIR/keywords.txt"
+      if (!assetExists(encoderAsset) || !assetExists(tokensAsset) || !assetExists(keywordsAsset)) {
         Log.w(TAG, "Modelos KWS no encontrados en assets/$KWS_ASSET_DIR.")
         return false
       }
 
+      val spotterCls = Class.forName("com.k2fsa.sherpa.onnx.KeywordSpotter")
       val transducerCls = Class.forName("com.k2fsa.sherpa.onnx.OnlineTransducerModelConfig")
       val modelCfgCls = Class.forName("com.k2fsa.sherpa.onnx.OnlineModelConfig")
       val kwsCfgCls = Class.forName("com.k2fsa.sherpa.onnx.KeywordSpotterConfig")
-      val spotterCls = Class.forName("com.k2fsa.sherpa.onnx.KeywordSpotter")
 
-      val transducer = transducerCls.getConstructor(
-        String::class.java,
-        String::class.java,
-        String::class.java
-      ).newInstance(encoder, decoder, joiner)
+      val assetManagerConstructor = spotterCls.constructors.firstOrNull {
+        it.parameterCount == 2 && it.parameterTypes[0] == AssetManager::class.java
+      }
+      val useAssetManager = assetManagerConstructor != null
+
+      fun resolve(assetPath: String): String {
+        if (useAssetManager) return assetPath
+        return extractAssetToFiles(assetPath)
+          ?: throw IllegalStateException("No se pudo extraer $assetPath")
+      }
+
+      val encoder = resolve(encoderAsset)
+      val decoder = resolve(decoderAsset)
+      val joiner = resolve(joinerAsset)
+      val tokens = resolve(tokensAsset)
+      val keywords = resolve(keywordsAsset)
+
+      val transducer = transducerCls.getDeclaredConstructor().newInstance()
+      assignProperty(transducer, "encoder", encoder, String::class.java)
+      assignProperty(transducer, "decoder", decoder, String::class.java)
+      assignProperty(transducer, "joiner", joiner, String::class.java)
 
       val modelCfg = modelCfgCls.getDeclaredConstructor().newInstance()
-      modelCfgCls.getMethod("setTransducer", transducerCls).invoke(modelCfg, transducer)
-      modelCfgCls.getMethod("setTokens", String::class.java).invoke(modelCfg, tokens)
-      modelCfgCls.getMethod("setNumThreads", Int::class.javaPrimitiveType).invoke(modelCfg, 2)
-      modelCfgCls.getMethod("setProvider", String::class.java).invoke(modelCfg, "cpu")
+      assignProperty(modelCfg, "transducer", transducer, transducerCls)
+      assignProperty(modelCfg, "tokens", tokens, String::class.java)
+      assignProperty(modelCfg, "numThreads", 2, Int::class.javaPrimitiveType)
+      assignProperty(modelCfg, "debug", false, Boolean::class.javaPrimitiveType)
+      assignProperty(modelCfg, "provider", "cpu", String::class.java)
 
       val kwsCfg = kwsCfgCls.getDeclaredConstructor().newInstance()
-      kwsCfgCls.getMethod("setModelConfig", modelCfgCls).invoke(kwsCfg, modelCfg)
-      kwsCfgCls.getMethod("setKeywordsFile", String::class.java).invoke(kwsCfg, keywords)
+      assignProperty(kwsCfg, "modelConfig", modelCfg, modelCfgCls)
+      assignProperty(kwsCfg, "keywordsFile", keywords, String::class.java)
+      runCatching {
+        assignProperty(kwsCfg, "maxActivePaths", 4, Int::class.javaPrimitiveType)
+        assignProperty(kwsCfg, "keywordsScore", 2.0f, Float::class.javaPrimitiveType)
+        assignProperty(kwsCfg, "keywordsThreshold", 0.25f, Float::class.javaPrimitiveType)
+        assignProperty(kwsCfg, "numTrailingBlanks", 2, Int::class.javaPrimitiveType)
+      }
 
-      val spotter = spotterCls.getConstructor(AssetManager::class.java, kwsCfgCls)
-        .newInstance(context.assets, kwsCfg)
+      val spotter = if (useAssetManager) {
+        assetManagerConstructor!!.newInstance(context.assets, kwsCfg)
+      } else {
+        spotterCls.getConstructor(kwsCfgCls).newInstance(kwsCfg)
+      }
       val stream = spotterCls.getMethod("createStream").invoke(spotter)
 
       kwsSpotter = spotter
@@ -123,13 +199,29 @@ class SherpaOnnxPipeline(private val context: Context) {
       val cfgCls = Class.forName("com.k2fsa.sherpa.onnx.SpeakerEmbeddingExtractorConfig")
       val extractorCls = Class.forName("com.k2fsa.sherpa.onnx.SpeakerEmbeddingExtractor")
 
-      val cfg = cfgCls.getDeclaredConstructor().newInstance()
-      cfgCls.getMethod("setModel", String::class.java).invoke(cfg, modelPath)
-      cfgCls.getMethod("setNumThreads", Int::class.javaPrimitiveType).invoke(cfg, 2)
-      cfgCls.getMethod("setProvider", String::class.java).invoke(cfg, "cpu")
+      // La API Kotlin declara `val model`, por lo que se usa el constructor completo
+      // (model, numThreads, debug, provider). Si solo existe la API Java con Builder,
+      // se recurre al builder.
+      val cfg = runCatching {
+        cfgCls.constructors.first { it.parameterCount == 4 }
+          .newInstance(modelPath, 2, false, "cpu")
+      }.getOrElse {
+        val builder = cfgCls.getMethod("builder").invoke(null)
+        builder.javaClass.getMethod("setModel", String::class.java).invoke(builder, modelPath)
+        builder.javaClass.getMethod("setNumThreads", Int::class.javaPrimitiveType)
+          .invoke(builder, 2)
+        builder.javaClass.getMethod("setProvider", String::class.java).invoke(builder, "cpu")
+        builder.javaClass.getMethod("build").invoke(builder)
+      }
 
-      speakerExtractor = extractorCls.getConstructor(AssetManager::class.java, cfgCls)
-        .newInstance(null, cfg)
+      val assetManagerConstructor = extractorCls.constructors.firstOrNull {
+        it.parameterCount == 2 && it.parameterTypes[0] == AssetManager::class.java
+      }
+      speakerExtractor = if (assetManagerConstructor != null) {
+        assetManagerConstructor.newInstance(null, cfg)
+      } else {
+        extractorCls.getConstructor(cfgCls).newInstance(cfg)
+      }
       true
     } catch (err: Throwable) {
       Log.w(TAG, "sherpa-onnx SpeakerEmbeddingExtractor aún no disponible: ${err.message}")
@@ -162,10 +254,10 @@ class SherpaOnnxPipeline(private val context: Context) {
       }
 
       val result = getResultMethod.invoke(spotter, stream)
-      val keyword = result?.javaClass?.getMethod("getKeyword")?.invoke(result) as? String
+      val keyword = result?.let { readProperty(it, "keyword") as? String }?.trim()
       if (!keyword.isNullOrBlank()) {
         resetMethod.invoke(spotter, stream)
-        return keyword.trim()
+        return keyword
       }
       null
     } catch (err: Throwable) {
@@ -175,13 +267,14 @@ class SherpaOnnxPipeline(private val context: Context) {
   }
 
   /**
-   * Extrae un embedding biométrico de voz desde audio PCM mono 16kHz.
+   * Extrae un embedding biométrico de voz desde audio PCM mono.
    * Cuando `sherpa-onnx` y el modelo `.onnx` están presentes ejecuta la red ONNX real;
    * en modo sin modelos genera un vector espectral determinista de respaldo (dim=192)
    * únicamente para validar el flujo de enrolamiento antes de empaquetar los pesos.
    */
   fun extractSpeakerEmbedding(samples: FloatArray, sampleRate: Int = SAMPLE_RATE): FloatArray =
     synchronized(pipelineLock) {
+      val resampled = resampleTo16k(samples, sampleRate)
       val extractor = speakerExtractor
       if (extractor != null) {
         try {
@@ -193,7 +286,7 @@ class SherpaOnnxPipeline(private val context: Context) {
               "acceptWaveform",
               FloatArray::class.java,
               Int::class.javaPrimitiveType
-            ).invoke(stream, samples, sampleRate)
+            ).invoke(stream, resampled, SAMPLE_RATE)
             streamCls.getMethod("inputFinished").invoke(stream)
 
             val ready = extCls.getMethod("isReady", streamCls).invoke(extractor, stream) as Boolean
@@ -211,8 +304,24 @@ class SherpaOnnxPipeline(private val context: Context) {
         }
       }
 
-      return computeFallbackAcousticFingerprint(samples)
+      return computeFallbackAcousticFingerprint(resampled)
     }
+
+  /** Remuestreo lineal ligero a 16kHz (sherpa-onnx espera siempre 16kHz). */
+  private fun resampleTo16k(samples: FloatArray, inputRate: Int): FloatArray {
+    if (samples.isEmpty() || inputRate <= 0 || inputRate == SAMPLE_RATE) return samples
+    val outputSize = ((samples.size.toLong() * SAMPLE_RATE) / inputRate).toInt().coerceAtLeast(1)
+    val out = FloatArray(outputSize)
+    val ratio = inputRate.toDouble() / SAMPLE_RATE.toDouble()
+    for (i in out.indices) {
+      val srcPos = i * ratio
+      val left = srcPos.toInt().coerceIn(0, samples.size - 1)
+      val right = (left + 1).coerceAtMost(samples.size - 1)
+      val frac = (srcPos - left).toFloat()
+      out[i] = samples[left] * (1f - frac) + samples[right] * frac
+    }
+    return out
+  }
 
   /**
    * Fallback liviano (192 dims) usado solo si aún no se han descargado los modelos `.onnx`.
@@ -249,5 +358,7 @@ class SherpaOnnxPipeline(private val context: Context) {
     kwsSpotter = null
     speakerExtractor = null
     isSherpaReady = false
+    isKeywordSpotterReady = false
+    isSpeakerModelReady = false
   }
 }

@@ -28,7 +28,7 @@ import kotlin.math.sqrt
  * ejecuta el pipeline local de wake word + verificación de locutor (owner_embedding.bin)
  * y descarta en silencio cualquier detección cuya similitud sea inferior al umbral.
  */
-class VoiceForegroundService : Service() {
+class VoiceTriggerService : Service() {
 
   companion object {
     private const val TAG = "IndroicVoiceService"
@@ -52,8 +52,15 @@ class VoiceForegroundService : Service() {
     @Volatile
     var onWakeWordVerifiedCallback: ((keyword: String, similarity: Double, threshold: Double, ts: Long) -> Unit)? = null
 
+    /**
+     * Evento de diagnóstico para la prueba en vivo de /enroll. Se emite también cuando la
+     * similitud no alcanza el umbral, pero NUNCA abre el overlay ni interrumpe al usuario.
+     */
+    @Volatile
+    var onWakeWordRejectedCallback: ((keyword: String, similarity: Double, threshold: Double, ts: Long) -> Unit)? = null
+
     fun start(context: Context) {
-      val intent = Intent(context, VoiceForegroundService::class.java)
+      val intent = Intent(context, VoiceTriggerService::class.java)
       if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
         context.startForegroundService(intent)
       } else {
@@ -62,7 +69,7 @@ class VoiceForegroundService : Service() {
     }
 
     fun stop(context: Context) {
-      context.stopService(Intent(context, VoiceForegroundService::class.java))
+      context.stopService(Intent(context, VoiceTriggerService::class.java))
     }
   }
 
@@ -139,7 +146,7 @@ class VoiceForegroundService : Service() {
       var ringCursor = 0
       var ringFilled = 0
       var lastLevelEmitMs = 0L
-      var lastVerifiedMs = 0L
+      var lastDetectionMs = 0L
 
       try {
         recorder.startRecording()
@@ -169,13 +176,13 @@ class VoiceForegroundService : Service() {
 
           val activeSlice = if (read == FRAME_SAMPLES) floatChunk else floatChunk.copyOf(read)
           val detectedKeyword = pipeline.feedWakeWordAudio(activeSlice)
-          if (detectedKeyword != null && nowMs - lastVerifiedMs >= WAKE_COOLDOWN_MS) {
+          if (detectedKeyword != null && nowMs - lastDetectionMs >= WAKE_COOLDOWN_MS) {
+            lastDetectionMs = nowMs
             val verificationWindow = snapshotRingBuffer(ringBuffer, ringCursor, ringFilled)
             val candidateEmbedding = pipeline.extractSpeakerEmbedding(verificationWindow, SAMPLE_RATE)
             val (verified, similarity) = profileStore.verifySpeaker(candidateEmbedding)
 
             if (verified) {
-              lastVerifiedMs = nowMs
               val threshold = profileStore.similarityThreshold.toDouble()
               onWakeWordVerifiedCallback?.invoke(
                 detectedKeyword,
@@ -185,7 +192,15 @@ class VoiceForegroundService : Service() {
               )
               launchAssistantOverlay(detectedKeyword, similarity.toDouble())
             } else {
-              // Descarte silencioso si la voz no coincide con owner_embedding.bin
+              // Descarte silencioso si la voz no coincide con owner_embedding.bin.
+              // Solo se notifica al JS para la pantalla de calibración de /enroll.
+              val threshold = profileStore.similarityThreshold.toDouble()
+              onWakeWordRejectedCallback?.invoke(
+                detectedKeyword,
+                similarity.toDouble(),
+                threshold,
+                nowMs
+              )
               Log.d(
                 TAG,
                 "Wake word '$detectedKeyword' descartada en silencio (sim=$similarity < ${profileStore.similarityThreshold})."
@@ -222,7 +237,11 @@ class VoiceForegroundService : Service() {
       )
       val intent = Intent(Intent.ACTION_VIEW, deepLink).apply {
         setPackage(packageName)
-        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+        addFlags(
+          Intent.FLAG_ACTIVITY_NEW_TASK or
+            Intent.FLAG_ACTIVITY_SINGLE_TOP or
+            Intent.FLAG_ACTIVITY_CLEAR_TOP
+        )
       }
       startActivity(intent)
     } catch (err: Throwable) {

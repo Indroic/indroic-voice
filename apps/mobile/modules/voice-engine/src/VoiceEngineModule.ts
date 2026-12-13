@@ -5,6 +5,7 @@ import {
   type EnrollSampleResult,
   type VoiceEngineStatus,
   type VoiceProfileResult,
+  type WakeWordRejectedEvent,
   type WakeWordVerifiedEvent,
 } from "@indroic-voice/shared";
 import type { EventSubscription } from "./VoiceEngine.types";
@@ -13,11 +14,12 @@ interface NativeVoiceEngineModule {
   startService(): Promise<void>;
   stopService(): Promise<void>;
   enrollVoiceSample(audioPath: string): Promise<EnrollSampleResult>;
+  resetEnrollment(): Promise<void>;
   saveVoiceProfile(): Promise<VoiceProfileResult>;
   setSimilarityThreshold(value: number): Promise<void>;
   getStatus(): Promise<VoiceEngineStatus>;
   addListener?(
-    eventName: "onWakeWordVerified" | "onAudioLevel",
+    eventName: "onWakeWordVerified" | "onWakeWordRejected" | "onAudioLevel",
     listener: (payload: unknown) => void
   ): EventSubscription;
 }
@@ -61,6 +63,11 @@ export async function enrollVoiceSample(
   return nativeModule.enrollVoiceSample(audioPath);
 }
 
+export async function resetEnrollment(): Promise<void> {
+  if (!nativeModule) return;
+  await nativeModule.resetEnrollment();
+}
+
 export async function saveVoiceProfile(): Promise<VoiceProfileResult> {
   if (!nativeModule) {
     throw new Error("VoiceEngine nativo no disponible para guardar perfil vocal.");
@@ -88,6 +95,17 @@ export function addWakeWordVerifiedListener(
   }
   return nativeModule.addListener("onWakeWordVerified", (payload) => {
     listener(payload as WakeWordVerifiedEvent);
+  });
+}
+
+export function addWakeWordRejectedListener(
+  listener: (event: WakeWordRejectedEvent) => void
+): EventSubscription {
+  if (!nativeModule?.addListener) {
+    return { remove: () => undefined };
+  }
+  return nativeModule.addListener("onWakeWordRejected", (payload) => {
+    listener(payload as WakeWordRejectedEvent);
   });
 }
 

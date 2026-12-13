@@ -26,10 +26,10 @@ class VoiceEngineModule : Module() {
   override fun definition() = ModuleDefinition {
     Name("VoiceEngine")
 
-    Events("onWakeWordVerified", "onAudioLevel")
+    Events("onWakeWordVerified", "onWakeWordRejected", "onAudioLevel")
 
     OnCreate {
-      VoiceForegroundService.onAudioLevelCallback = { level, dbfs, ts ->
+      VoiceTriggerService.onAudioLevelCallback = { level, dbfs, ts ->
         sendEvent(
           "onAudioLevel",
           mapOf(
@@ -40,9 +40,21 @@ class VoiceEngineModule : Module() {
         )
       }
 
-      VoiceForegroundService.onWakeWordVerifiedCallback = { keyword, similarity, threshold, ts ->
+      VoiceTriggerService.onWakeWordVerifiedCallback = { keyword, similarity, threshold, ts ->
         sendEvent(
           "onWakeWordVerified",
+          mapOf(
+            "keyword" to keyword,
+            "similarity" to similarity,
+            "threshold" to threshold,
+            "timestampMs" to ts
+          )
+        )
+      }
+
+      VoiceTriggerService.onWakeWordRejectedCallback = { keyword, similarity, threshold, ts ->
+        sendEvent(
+          "onWakeWordRejected",
           mapOf(
             "keyword" to keyword,
             "similarity" to similarity,
@@ -54,17 +66,18 @@ class VoiceEngineModule : Module() {
     }
 
     OnDestroy {
-      VoiceForegroundService.onAudioLevelCallback = null
-      VoiceForegroundService.onWakeWordVerifiedCallback = null
+      VoiceTriggerService.onAudioLevelCallback = null
+      VoiceTriggerService.onWakeWordVerifiedCallback = null
+      VoiceTriggerService.onWakeWordRejectedCallback = null
       enrollmentPipeline.release()
     }
 
     AsyncFunction("startService") {
-      VoiceForegroundService.start(appContextSafe.applicationContext)
+      VoiceTriggerService.start(appContextSafe.applicationContext)
     }
 
     AsyncFunction("stopService") {
-      VoiceForegroundService.stop(appContextSafe.applicationContext)
+      VoiceTriggerService.stop(appContextSafe.applicationContext)
     }
 
     AsyncFunction("enrollVoiceSample") { audioPath: String ->
@@ -76,6 +89,10 @@ class VoiceEngineModule : Module() {
         "embeddingDim" to embedding.size,
         "durationMs" to decoded.durationMs
       )
+    }
+
+    AsyncFunction("resetEnrollment") {
+      profileStore.clearPendingSamples()
     }
 
     AsyncFunction("saveVoiceProfile") {
@@ -95,7 +112,7 @@ class VoiceEngineModule : Module() {
     AsyncFunction("getStatus") {
       val primaryAbi = Build.SUPPORTED_ABIS.firstOrNull() ?: "unknown"
       mapOf(
-        "running" to VoiceForegroundService.isRunning,
+        "running" to VoiceTriggerService.isRunning,
         "hasOwnerProfile" to profileStore.hasOwnerProfile(),
         "similarityThreshold" to profileStore.similarityThreshold.toDouble(),
         "pendingSamples" to profileStore.pendingSampleCount(),

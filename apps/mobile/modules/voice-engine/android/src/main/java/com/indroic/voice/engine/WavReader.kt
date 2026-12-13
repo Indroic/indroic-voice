@@ -44,10 +44,15 @@ object WavReader {
         }
         offset += 8 + chunkSize.coerceAtLeast(0)
       }
-    } else {
-      // Fallback: tratar como PCM 16-bit LE crudo a 16000Hz
+    } else if (file.extension.lowercase() in setOf("pcm", "raw")) {
+      // PCM 16-bit LE crudo a 16000Hz (solo si la extensión lo indica explícitamente)
       dataOffset = 0
       dataSize = bytes.size
+    } else {
+      error(
+        "Formato de audio no soportado para enrolamiento: ${file.name}. " +
+          "Graba en WAV PCM 16kHz mono (expo-audio AudioStream con format='wav')."
+      )
     }
 
     val sampleCount = dataSize / 2

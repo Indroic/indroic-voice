@@ -9,6 +9,13 @@ export const WakeWordVerifiedEventSchema = z.object({
 });
 export type WakeWordVerifiedEvent = z.infer<typeof WakeWordVerifiedEventSchema>;
 
+/**
+ * Diagnóstico local: una wake word fue detectada pero la similitud del locutor quedó por
+ * debajo del umbral. Nunca abre el overlay; /enroll lo usa para calibrar el umbral en vivo.
+ */
+export const WakeWordRejectedEventSchema = WakeWordVerifiedEventSchema;
+export type WakeWordRejectedEvent = z.infer<typeof WakeWordRejectedEventSchema>;
+
 export const AudioLevelEventSchema = z.object({
   /** Normalized amplitude level between 0.0 and 1.0 */
   level: z.number().min(0).max(1),

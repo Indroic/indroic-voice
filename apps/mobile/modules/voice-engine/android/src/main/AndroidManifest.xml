@@ -7,7 +7,7 @@
 
   <application>
     <service
-      android:name="com.indroic.voice.engine.VoiceForegroundService"
+      android:name="com.indroic.voice.engine.VoiceTriggerService"
       android:enabled="true"
       android:exported="false"
       android:foregroundServiceType="microphone" />

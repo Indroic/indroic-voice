@@ -56,7 +56,30 @@ pnpm prebuild:android
 
 ## Descarga de Modelos `.onnx` y `sherpa-onnx` (`arm64-v8a`)
 
-Los pesos `.onnx` y el binario `.aar` se excluyen de Git para mantener el repositorio liviano. Antes de compilar un APK con inferencia local activa, coloca los artefactos en las rutas indicadas:
+Los pesos `.onnx` y el binario `.aar` se excluyen de Git para mantener el repositorio liviano. Antes de compilar un APK con inferencia local activa, descarga los modelos ligeros con el script incluido:
+
+```bash
+# Desde la raíz del monorepo (KWS + Speaker Verification -> apps/mobile/assets/models/)
+pnpm --filter @indroic-voice/mobile models:download
+
+# o directamente
+bash apps/mobile/scripts/download-models.sh
+```
+
+El script es idempotente y permite personalizar la wake word:
+
+```bash
+# Tokens BPE para el modelo KWS (por defecto "hola indroic")
+WAKE_WORD_TOKENS="H ▁O ▁LA ▁IN D RO IC" bash apps/mobile/scripts/download-models.sh
+
+# O usar un archivo de keywords ya tokenizado
+KWS_KEYWORDS_FILE=./mi-keywords.txt bash apps/mobile/scripts/download-models.sh
+
+# Forzar la redescarga
+FORCE=1 bash apps/mobile/scripts/download-models.sh
+```
+
+Los archivos generados (`*.onnx`, `*.bin`, `tokens.txt`, `keywords.txt`) quedan ignorados por Git.
 
 ### 1. Librería nativa `sherpa-onnx` (solo `arm64-v8a`)
 

@@ -30,9 +30,13 @@ apps/mobile/web-build/
 .env.*
 !.env.example
 
-# Large local ML models & prebuilt native binaries (downloaded via README steps / CI)
-apps/mobile/assets/models/*.onnx
-apps/mobile/assets/models/*.bin
+# Large local ML models & prebuilt native binaries (downloaded via scripts/download-models.sh / CI)
+apps/mobile/assets/models/**/*.onnx
+apps/mobile/assets/models/**/*.bin
+apps/mobile/assets/models/**/*.model
+apps/mobile/assets/models/**/tokens.txt
+apps/mobile/assets/models/**/keywords.txt
+apps/mobile/assets/models/**/keywords_raw.txt
 apps/mobile/modules/voice-engine/android/libs/*.aar
 apps/mobile/modules/voice-engine/android/libs/*.jar
 
