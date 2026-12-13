@@ -1,4 +1,5 @@
 import type {
+  AssistTriggeredEvent,
   AudioLevelEvent,
   EnrollSampleResult,
   SpeechErrorEvent,
@@ -10,6 +11,7 @@ import type {
 } from "@indroic-voice/shared";
 
 export type {
+  AssistTriggeredEvent,
   AudioLevelEvent,
   EnrollSampleResult,
   SpeechErrorEvent,
@@ -26,6 +28,7 @@ export interface VoiceEngineEvents {
   onAudioLevel: (event: AudioLevelEvent) => void;
   onSpeechResult: (event: SpeechResultEvent) => void;
   onSpeechError: (event: SpeechErrorEvent) => void;
+  onAssistTriggered: (event: AssistTriggeredEvent) => void;
 }
 
 export interface EventSubscription {

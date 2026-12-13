@@ -7,19 +7,18 @@ import Animated, {
   withRepeat,
   withSpring,
   withTiming,
-  type SharedValue,
 } from "react-native-reanimated";
+import { withUniwind, useResolveClassNames } from "uniwind";
+import { AudioBars } from "@/components/AudioBars";
+import { STATE_STYLES, type AssistantState } from "@/theme/states";
+
+const StyledAnimatedView = withUniwind(Animated.View);
 
 export interface VoiceOrbProps {
-  /** Nivel normalizado del micrófono [0.0 - 1.0] */
   audioLevel: number;
-  /** Estado visual del asistente */
-  mode?: "idle" | "listening" | "thinking" | "speaking";
-  /** Diámetro base en px */
+  mode?: AssistantState;
   size?: number;
 }
-
-const BARS = [0.45, 0.78, 1.0, 0.82, 0.5];
 
 export function VoiceOrb({
   audioLevel,
@@ -29,6 +28,15 @@ export function VoiceOrb({
   const clamped = Math.max(0, Math.min(1, audioLevel));
   const level = useSharedValue(clamped);
   const pulse = useSharedValue(1);
+  const state = STATE_STYLES[mode];
+  const glow = useResolveClassNames(state.glowColor);
+  const glowStyle = {
+    boxShadow: `0 0 1.5rem ${
+      typeof glow.backgroundColor === "string"
+        ? glow.backgroundColor
+        : "transparent"
+    }`,
+  };
 
   useEffect(() => {
     level.value = withSpring(clamped, { damping: 14, stiffness: 180 });
@@ -62,100 +70,46 @@ export function VoiceOrb({
 
   const coreStyle = useAnimatedStyle(() => {
     const scale = 1 + level.value * 0.16;
-    return {
-      transform: [{ scale }],
-    };
+    return { transform: [{ scale }] };
   });
-
-  const coreBgColor =
-    mode === "thinking"
-      ? "rgba(99, 102, 241, 0.25)"
-      : mode === "speaking"
-        ? "rgba(52, 211, 153, 0.25)"
-        : mode === "listening"
-          ? "rgba(56, 189, 248, 0.25)"
-          : "rgba(71, 85, 105, 0.25)";
-
-  const ringBorderColor =
-    mode === "thinking"
-      ? "#818CF8"
-      : mode === "speaking"
-        ? "#34D399"
-        : "#38BDF8";
 
   return (
     <View
       className="items-center justify-center"
       style={{ width: size * 1.45, height: size * 1.45 }}
     >
-      <Animated.View
+      <StyledAnimatedView
+        className={`absolute border-2 ${state.border}`}
         style={[
           {
-            position: "absolute",
             width: size * 1.2,
             height: size * 1.2,
             borderRadius: (size * 1.2) / 2,
-            borderWidth: 2,
-            borderColor: ringBorderColor,
           },
+          glowStyle,
           outerRingStyle,
         ]}
       />
-      <Animated.View
+      <StyledAnimatedView
+        className={`items-center justify-center border bg-glass ${state.border}`}
         style={[
           {
             width: size,
             height: size,
             borderRadius: size / 2,
-            alignItems: "center",
-            justifyContent: "center",
-            backgroundColor: coreBgColor,
-            borderWidth: 1,
-            borderColor: "rgba(255, 255, 255, 0.15)",
           },
           coreStyle,
         ]}
       >
-        <View className="flex-row items-center gap-1.5">
-          {BARS.map((weight, idx) => (
-            <SpectrumBar
-              key={idx}
-              level={level}
-              weight={weight}
-              maxHeight={size * 0.48}
-              active={mode !== "idle"}
-            />
-          ))}
-        </View>
-      </Animated.View>
+        <AudioBars
+          level={clamped}
+          active={mode !== "idle"}
+          ambient={mode === "thinking" || mode === "speaking"}
+          barClassName={state.bar}
+          maxHeight={size * 0.48}
+          minHeight={Math.max(4, size * 0.06)}
+        />
+      </StyledAnimatedView>
     </View>
-  );
-}
-
-interface SpectrumBarProps {
-  level: SharedValue<number>;
-  weight: number;
-  maxHeight: number;
-  active: boolean;
-}
-
-function SpectrumBar({ level, weight, maxHeight, active }: SpectrumBarProps) {
-  const animatedStyle = useAnimatedStyle(() => {
-    const base = active ? 0.24 : 0.14;
-    const h = Math.max(8, (base + level.value * 0.76 * weight) * maxHeight);
-    return { height: h };
-  });
-
-  return (
-    <Animated.View
-      style={[
-        {
-          width: 6,
-          borderRadius: 9999,
-          backgroundColor: "#7DD3FC",
-        },
-        animatedStyle,
-      ]}
-    />
   );
 }

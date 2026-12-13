@@ -1,10 +1,14 @@
 package com.indroic.voice.engine
 
+import android.app.role.RoleManager
+import android.content.Context
 import android.content.Intent
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
+import android.provider.Settings
 import android.speech.RecognitionListener
 import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
@@ -12,16 +16,16 @@ import expo.modules.kotlin.modules.Module
 import expo.modules.kotlin.modules.ModuleDefinition
 import java.util.Locale
 
-/**
- * Módulo Expo Modules API encapsulado en Kotlin (`VoiceEngine`).
- * Expone a TypeScript únicamente la interfaz de captura/biometría local y
- * reconocimiento rápido de voz nativo (`SpeechRecognizer`); toda la lógica
- * de producto y UI vive en TypeScript.
- */
 class VoiceEngineModule : Module() {
 
   private val mainHandler = Handler(Looper.getMainLooper())
   private var speechRecognizer: SpeechRecognizer? = null
+
+  @Volatile
+  private var lastSpeechLevelMs = 0L
+
+  @Volatile
+  private var pendingAssistLaunch = false
 
   private val appContextSafe
     get() = appContext.reactContext
@@ -43,6 +47,9 @@ class VoiceEngineModule : Module() {
     speechRecognizer = null
   }
 
+  private fun isAssistIntent(intent: Intent?): Boolean =
+    intent?.action == Intent.ACTION_ASSIST
+
   private fun speechErrorMessage(code: Int): String = when (code) {
     SpeechRecognizer.ERROR_AUDIO -> "Error grabando audio del micrófono."
     SpeechRecognizer.ERROR_CLIENT -> "Reconocimiento cancelado por el cliente."
@@ -56,6 +63,21 @@ class VoiceEngineModule : Module() {
     else -> "Error en SpeechRecognizer (código $code)."
   }
 
+  private fun emitAudioLevel(rmsdB: Float) {
+    val now = SystemClock.elapsedRealtime()
+    if (now - lastSpeechLevelMs < 48L) return
+    lastSpeechLevelMs = now
+    val normalized = ((rmsdB + 2f) / 12f).coerceIn(0f, 1f).toDouble()
+    sendEvent(
+      "onAudioLevel",
+      mapOf(
+        "level" to normalized,
+        "dbfs" to rmsdB.toDouble(),
+        "timestampMs" to System.currentTimeMillis()
+      )
+    )
+  }
+
   override fun definition() = ModuleDefinition {
     Name("VoiceEngine")
 
@@ -64,10 +86,13 @@ class VoiceEngineModule : Module() {
       "onWakeWordRejected",
       "onAudioLevel",
       "onSpeechResult",
-      "onSpeechError"
+      "onSpeechError",
+      "onAssistTriggered"
     )
 
     OnCreate {
+      pendingAssistLaunch = isAssistIntent(appContext.currentActivity?.intent)
+
       VoiceTriggerService.onAudioLevelCallback = { level, dbfs, ts ->
         sendEvent(
           "onAudioLevel",
@@ -104,6 +129,20 @@ class VoiceEngineModule : Module() {
       }
     }
 
+    OnNewIntent { intent ->
+      if (isAssistIntent(intent)) {
+        pendingAssistLaunch = true
+        sendEvent(
+          "onAssistTriggered",
+          mapOf(
+            "trigger" to "assist",
+            "autoListen" to true,
+            "timestampMs" to System.currentTimeMillis()
+          )
+        )
+      }
+    }
+
     OnDestroy {
       VoiceTriggerService.onAudioLevelCallback = null
       VoiceTriggerService.onWakeWordVerifiedCallback = null
@@ -120,12 +159,63 @@ class VoiceEngineModule : Module() {
       VoiceTriggerService.stop(appContextSafe.applicationContext)
     }
 
+    AsyncFunction("isDefaultAssistant") {
+      val context = appContextSafe.applicationContext
+      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+        val roleManager = context.getSystemService(Context.ROLE_SERVICE) as? RoleManager
+        if (roleManager != null && roleManager.isRoleAvailable(RoleManager.ROLE_ASSISTANT)) {
+          return@AsyncFunction roleManager.isRoleHeld(RoleManager.ROLE_ASSISTANT)
+        }
+      }
+      val assistant = Settings.Secure.getString(context.contentResolver, "assistant")
+      assistant?.startsWith(context.packageName) == true
+    }
+
+    AsyncFunction("openAssistantSettings") {
+      val context = appContextSafe.applicationContext
+      val activity = appContext.currentActivity
+      val launch = Intent(Settings.ACTION_VOICE_INPUT_SETTINGS).apply {
+        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+      }
+      val fallback = Intent(Settings.ACTION_MANAGE_DEFAULT_APPS_SETTINGS).apply {
+        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+      }
+      try {
+        if (activity != null) {
+          activity.startActivity(launch)
+        } else {
+          context.startActivity(launch)
+        }
+      } catch (primary: Throwable) {
+        try {
+          if (activity != null) {
+            activity.startActivity(fallback)
+          } else {
+            context.startActivity(fallback)
+          }
+        } catch (secondary: Throwable) {
+          throw IllegalStateException(
+            "No se pudo abrir los ajustes de asistente del sistema.",
+            secondary
+          )
+        }
+      }
+      true
+    }
+
+    AsyncFunction("consumePendingAssistLaunch") {
+      val value = pendingAssistLaunch
+      pendingAssistLaunch = false
+      value
+    }
+
     AsyncFunction("startSpeechRecognition") { language: String? ->
       val context = appContextSafe.applicationContext
       val localeTag = language?.takeIf { it.isNotBlank() } ?: Locale.getDefault().toLanguageTag()
 
       mainHandler.post {
         destroySpeechRecognizerOnMain()
+        lastSpeechLevelMs = 0L
 
         if (!SpeechRecognizer.isRecognitionAvailable(context)) {
           sendEvent(
@@ -147,15 +237,7 @@ class VoiceEngineModule : Module() {
           override fun onBeginningOfSpeech() {}
 
           override fun onRmsChanged(rmsdB: Float) {
-            val normalized = ((rmsdB + 2f) / 12f).coerceIn(0f, 1f).toDouble()
-            sendEvent(
-              "onAudioLevel",
-              mapOf(
-                "level" to normalized,
-                "dbfs" to rmsdB.toDouble(),
-                "timestampMs" to System.currentTimeMillis()
-              )
-            )
+            emitAudioLevel(rmsdB)
           }
 
           override fun onBufferReceived(buffer: ByteArray?) {}

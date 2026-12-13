@@ -1,6 +1,7 @@
 import { requireOptionalNativeModule } from "expo-modules-core";
 import {
   DEFAULT_SIMILARITY_THRESHOLD,
+  type AssistTriggeredEvent,
   type AudioLevelEvent,
   type EnrollSampleResult,
   type SpeechErrorEvent,
@@ -15,6 +16,9 @@ import type { EventSubscription } from "./VoiceEngine.types";
 interface NativeVoiceEngineModule {
   startService(): Promise<void>;
   stopService(): Promise<void>;
+  isDefaultAssistant(): Promise<boolean>;
+  openAssistantSettings(): Promise<boolean>;
+  consumePendingAssistLaunch(): Promise<boolean>;
   startSpeechRecognition(language?: string): Promise<void>;
   stopSpeechRecognition(): Promise<void>;
   enrollVoiceSample(audioPath: string): Promise<EnrollSampleResult>;
@@ -28,7 +32,8 @@ interface NativeVoiceEngineModule {
       | "onWakeWordRejected"
       | "onAudioLevel"
       | "onSpeechResult"
-      | "onSpeechError",
+      | "onSpeechError"
+      | "onAssistTriggered",
     listener: (payload: unknown) => void
   ): EventSubscription;
 }
@@ -61,6 +66,21 @@ export async function startService(): Promise<void> {
 export async function stopService(): Promise<void> {
   if (!nativeModule) return;
   await nativeModule.stopService();
+}
+
+export async function isDefaultAssistant(): Promise<boolean> {
+  if (!nativeModule) return false;
+  return nativeModule.isDefaultAssistant();
+}
+
+export async function openAssistantSettings(): Promise<boolean> {
+  if (!nativeModule) return false;
+  return nativeModule.openAssistantSettings();
+}
+
+export async function consumePendingAssistLaunch(): Promise<boolean> {
+  if (!nativeModule) return false;
+  return nativeModule.consumePendingAssistLaunch();
 }
 
 export async function startSpeechRecognition(language?: string): Promise<void> {
@@ -162,5 +182,16 @@ export function addSpeechErrorListener(
   }
   return nativeModule.addListener("onSpeechError", (payload) => {
     listener(payload as SpeechErrorEvent);
+  });
+}
+
+export function addAssistTriggeredListener(
+  listener: (event: AssistTriggeredEvent) => void
+): EventSubscription {
+  if (!nativeModule?.addListener) {
+    return { remove: () => undefined };
+  }
+  return nativeModule.addListener("onAssistTriggered", (payload) => {
+    listener(payload as AssistTriggeredEvent);
   });
 }

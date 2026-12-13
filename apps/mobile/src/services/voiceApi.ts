@@ -10,10 +10,13 @@ import {
 } from "@indroic-voice/api-sdk/sse";
 import {
   getDarwinAuthHeaders,
+  getDarwinRuntime,
+  getDarwinSessionSnapshot,
   isDarwinSessionDead,
   normalizeServerUrl,
   refreshDarwinSession,
 } from "@/services/darwin";
+import { loadClientSettings } from "@/services/secureConfig";
 
 export interface VoiceStreamHandlers {
   onEvent: (event: VoiceStreamEvent) => void;
@@ -23,6 +26,38 @@ export interface VoiceStreamHandlers {
 
 export function createSessionId(): string {
   return `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
+}
+
+interface ResolvedVoiceAuth {
+  headers: Record<string, string>;
+  usingDarwin: boolean;
+}
+
+async function resolveVoiceAuth(): Promise<ResolvedVoiceAuth> {
+  const runtime = getDarwinRuntime();
+  const session = getDarwinSessionSnapshot();
+
+  if (runtime && session.status === "authenticated") {
+    try {
+      return { headers: await getDarwinAuthHeaders(), usingDarwin: true };
+    } catch {}
+  }
+
+  const settings = await loadClientSettings();
+  if (settings.manualBearerToken) {
+    return {
+      headers: { authorization: `Bearer ${settings.manualBearerToken}` },
+      usingDarwin: false,
+    };
+  }
+
+  if (runtime) {
+    return { headers: await getDarwinAuthHeaders(), usingDarwin: true };
+  }
+
+  throw new Error(
+    "Inicia sesión con tu cuenta Darwin o configura un Bearer Token manual en Ajustes."
+  );
 }
 
 export async function checkServerHealth(
@@ -99,8 +134,8 @@ export function streamVoiceChat(
   };
 
   const start = (allowAuthRetry: boolean) => {
-    void getDarwinAuthHeaders()
-      .then((authHeaders) => {
+    void resolveVoiceAuth()
+      .then((auth) => {
         if (cancelled) return;
 
         let lastOffset = 0;
@@ -130,7 +165,7 @@ export function streamVoiceChat(
         current.open("POST", `${baseUrl}${VOICE_CHAT_PATH}`, true);
         current.setRequestHeader("content-type", "application/json");
         current.setRequestHeader("accept", "text/event-stream");
-        for (const [name, value] of Object.entries(authHeaders)) {
+        for (const [name, value] of Object.entries(auth.headers)) {
           current.setRequestHeader(name, value);
         }
 
@@ -149,7 +184,7 @@ export function streamVoiceChat(
         };
 
         current.onload = () => {
-          if (current.status === 401 && allowAuthRetry) {
+          if (current.status === 401 && allowAuthRetry && auth.usingDarwin) {
             void refreshDarwinSession()
               .then(() => {
                 if (!cancelled) start(false);

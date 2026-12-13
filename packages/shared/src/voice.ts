@@ -48,3 +48,9 @@ export interface SpeechErrorEvent {
   message: string;
   timestampMs: number;
 }
+
+export interface AssistTriggeredEvent {
+  trigger: "assist";
+  autoListen: boolean;
+  timestampMs: number;
+}

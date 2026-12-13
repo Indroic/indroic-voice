@@ -9,7 +9,7 @@ import {
   View,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
-import { withUniwind } from "uniwind";
+import { useResolveClassNames, withUniwind } from "uniwind";
 import {
   AudioModule,
   useAudioStream,
@@ -46,6 +46,8 @@ const LIVE_TEST_MAX_THRESHOLD = 0.85;
 const StyledSafeAreaView = withUniwind(SafeAreaView);
 
 export default function EnrollScreen() {
+  const accentColor = useResolveClassNames("text-listening");
+
   const [stepIndex, setStepIndex] = useState(0);
   const [recording, setRecording] = useState(false);
   const [pendingSamples, setPendingSamples] = useState(0);
@@ -94,20 +96,30 @@ export default function EnrollScreen() {
         setProfileSaved(status.hasOwnerProfile);
         setPendingSamples(status.pendingSamples);
         setCompletedSamples(status.pendingSamples);
-        setStepIndex(Math.min(status.pendingSamples, REQUIRED_ENROLLMENT_SAMPLES - 1));
+        setStepIndex(
+          Math.min(status.pendingSamples, REQUIRED_ENROLLMENT_SAMPLES - 1)
+        );
         setServiceRunning(status.running);
       }
     );
 
-    const levelSub = addAudioLevelListener((evt) => setAudioLevel(evt.level));
-    const verifiedSub = addWakeWordVerifiedListener((evt) => {
+    const levelSub = addAudioLevelListener((event) =>
+      setAudioLevel(event.level)
+    );
+    const verifiedSub = addWakeWordVerifiedListener((event) => {
       setLiveCheck(
-        `Verificado: "${evt.keyword}" · similitud ${evt.similarity.toFixed(3)} ≥ umbral ${evt.threshold.toFixed(2)}`
+        `Verificado: "${event.keyword}" · similitud ${event.similarity.toFixed(
+          3
+        )} ≥ umbral ${event.threshold.toFixed(2)}`
       );
     });
-    const rejectedSub = addWakeWordRejectedListener((evt) => {
+    const rejectedSub = addWakeWordRejectedListener((event) => {
       setLiveCheck(
-        `Descartado: "${evt.keyword}" · similitud ${evt.similarity.toFixed(3)} < umbral ${evt.threshold.toFixed(2)} (no abre el overlay)`
+        `Descartado: "${event.keyword}" · similitud ${event.similarity.toFixed(
+          3
+        )} < umbral ${event.threshold.toFixed(
+          2
+        )} (no abre el overlay)`
       );
     });
 
@@ -117,8 +129,6 @@ export default function EnrollScreen() {
       rejectedSub.remove();
       stream.stop();
     };
-    // El stream se recrea solo si cambian sampleRate/channels/encoding.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   const currentPhrase =
@@ -150,7 +160,6 @@ export default function EnrollScreen() {
     setFeedback(null);
     try {
       if (!recording) {
-        // El servicio de escucha también usa el micrófono: se detiene para grabar limpio.
         await stopLiveService();
 
         const granted = await requestMicrophonePermission();
@@ -195,7 +204,9 @@ export default function EnrollScreen() {
         // El stream ya pudo haberse detenido.
       }
       setFeedback(
-        err instanceof Error ? err.message : "Error grabando la muestra vocal."
+        err instanceof Error
+          ? err.message
+          : "Error grabando la muestra vocal."
       );
     }
   };
@@ -252,7 +263,9 @@ export default function EnrollScreen() {
         setLiveCheck("Prueba en vivo detenida.");
       } catch (err) {
         setFeedback(
-          err instanceof Error ? err.message : "No se pudo detener el servicio."
+          err instanceof Error
+            ? err.message
+            : "No se pudo detener el servicio."
         );
       } finally {
         setServiceBusy(false);
@@ -261,7 +274,9 @@ export default function EnrollScreen() {
     }
 
     if (recording) {
-      setFeedback("Detén la grabación actual antes de activar la prueba en vivo.");
+      setFeedback(
+        "Detén la grabación actual antes de activar la prueba en vivo."
+      );
       return;
     }
     if (!profileSaved) {
@@ -295,43 +310,39 @@ export default function EnrollScreen() {
   const canSaveProfile = pendingSamples >= REQUIRED_ENROLLMENT_SAMPLES;
 
   return (
-    <StyledSafeAreaView
-      className="flex-1 bg-[#07090F]"
-      style={{ flex: 1, backgroundColor: "#07090F" }}
-      edges={["bottom"]}
-    >
+    <StyledSafeAreaView className="flex-1 bg-void" edges={["bottom"]}>
       <ScrollView
-        className="flex-1 px-5"
-        contentContainerStyle={{ paddingTop: 16, paddingBottom: 40 }}
+        className="minimal-scroll flex-1"
+        contentContainerClassName="gap-4 px-4 pb-12 pt-4"
+        showsVerticalScrollIndicator={false}
       >
-        {/* Progreso de las 5 frases */}
-        <View className="mb-4 rounded-2xl border border-slate-800 bg-[#0F1420] p-4">
+        <View className="gap-4 rounded-[1.625rem] border border-line bg-glass p-4">
           <View className="flex-row items-center justify-between">
-            <Text className="text-xs font-semibold uppercase tracking-wider text-sky-400">
+            <Text className="text-xs font-semibold uppercase tracking-wider text-listening">
               Frase {Math.min(stepIndex + 1, REQUIRED_ENROLLMENT_SAMPLES)} de{" "}
               {REQUIRED_ENROLLMENT_SAMPLES}
             </Text>
-            <Text className="text-xs text-slate-400">
+            <Text className="text-xs text-muted">
               {completedSamples}/{REQUIRED_ENROLLMENT_SAMPLES} muestras
             </Text>
           </View>
 
-          <View className="mt-2.5 flex-row gap-1.5">
+          <View className="flex-row gap-1.5">
             {Array.from({ length: REQUIRED_ENROLLMENT_SAMPLES }).map((_, i) => (
               <View
                 key={i}
                 className={`h-1.5 flex-1 rounded-full ${
-                  i < completedSamples ? "bg-sky-400" : "bg-slate-800"
+                  i < completedSamples ? "bg-listening" : "bg-surface-low"
                 }`}
               />
             ))}
           </View>
 
-          <Text className="mt-4 text-lg font-semibold leading-7 text-slate-50">
+          <Text className="text-lg font-semibold leading-7 text-ink">
             “{currentPhrase}”
           </Text>
 
-          <View className="my-4 items-center">
+          <View className="items-center">
             <VoiceOrb
               audioLevel={recording ? Math.max(0.25, audioLevel) : audioLevel}
               mode={recording ? "listening" : "idle"}
@@ -341,11 +352,11 @@ export default function EnrollScreen() {
 
           <Pressable
             onPress={() => void handleRecordToggle()}
-            className={`items-center rounded-xl py-3.5 ${
-              recording ? "bg-rose-500" : "bg-sky-500"
+            className={`items-center rounded-full py-3.5 ${
+              recording ? "bg-error" : "bg-listening"
             }`}
           >
-            <Text className="text-sm font-semibold text-slate-950">
+            <Text className="text-sm font-semibold text-void">
               {recording
                 ? "Detener y procesar muestra"
                 : "Grabar esta frase (WAV 16kHz mono)"}
@@ -356,21 +367,22 @@ export default function EnrollScreen() {
             <Pressable
               disabled={saving}
               onPress={() => void handleSaveProfile()}
-              className="mt-3 items-center rounded-xl bg-emerald-400 py-3.5"
+              className="items-center rounded-full bg-speaking py-3.5"
             >
-              <Text className="text-sm font-semibold text-slate-950">
+              <Text className="text-sm font-semibold text-void">
                 {saving ? "Guardando perfil..." : "Generar owner_embedding.bin"}
               </Text>
             </Pressable>
           ) : null}
 
           {profileSaved ? (
-            <View className="mt-3 flex-row items-center justify-between rounded-xl border border-emerald-500/30 bg-emerald-950/30 px-3.5 py-2.5">
-              <Text className="flex-1 pr-3 text-xs leading-5 text-emerald-200">
-                Perfil activo: las 5 muestras se promediaron con normalización L2.
+            <View className="flex-row items-center justify-between rounded-2xl border border-speaking-border bg-speaking-glow px-3.5 py-2.5">
+              <Text className="flex-1 pr-3 text-xs leading-5 text-speaking">
+                Perfil activo: las 5 muestras se promediaron con normalización
+                L2.
               </Text>
               <Pressable onPress={() => void handleResetEnrollment()}>
-                <Text className="text-xs font-semibold text-emerald-300">
+                <Text className="text-xs font-semibold text-speaking">
                   Regrabar
                 </Text>
               </Pressable>
@@ -378,17 +390,16 @@ export default function EnrollScreen() {
           ) : null}
 
           {feedback ? (
-            <Text className="mt-3 text-xs leading-5 text-sky-300">
+            <Text className="text-xs leading-5 text-listening">
               {feedback}
             </Text>
           ) : null}
         </View>
 
-        {/* Umbral biométrico + prueba en vivo */}
-        <View className="rounded-2xl border border-slate-800 bg-[#0F1420] p-4">
+        <View className="rounded-[1.625rem] border border-line bg-glass p-4">
           <ThresholdSlider
             value={threshold}
-            onChange={(val) => void handleThresholdChange(val)}
+            onChange={(value) => void handleThresholdChange(value)}
             min={LIVE_TEST_MIN_THRESHOLD}
             max={LIVE_TEST_MAX_THRESHOLD}
           />
@@ -396,14 +407,14 @@ export default function EnrollScreen() {
           <Pressable
             disabled={serviceBusy}
             onPress={() => void handleToggleLiveTest()}
-            className={`mt-5 items-center rounded-xl py-3.5 ${
-              serviceRunning ? "bg-rose-500" : "bg-sky-500"
+            className={`mt-5 items-center rounded-full py-3.5 ${
+              serviceRunning ? "bg-error" : "bg-listening"
             }`}
           >
             {serviceBusy ? (
-              <ActivityIndicator color="#0F1420" />
+              <ActivityIndicator color={accentColor.color} />
             ) : (
-              <Text className="text-sm font-semibold text-slate-950">
+              <Text className="text-sm font-semibold text-void">
                 {serviceRunning
                   ? "Detener prueba en vivo"
                   : "Activar prueba en vivo"}
@@ -411,25 +422,25 @@ export default function EnrollScreen() {
             )}
           </Pressable>
 
-          <View className="mt-4 rounded-xl border border-slate-800 bg-[#07090F] p-3.5">
+          <View className="mt-4 rounded-2xl border border-line bg-surface-low p-3.5">
             <View className="flex-row items-center justify-between">
-              <Text className="text-xs font-semibold uppercase tracking-wider text-slate-400">
+              <Text className="text-xs font-semibold uppercase tracking-wider text-muted">
                 Prueba en vivo
               </Text>
               <Text
                 className={`text-xs font-medium ${
-                  profileSaved ? "text-emerald-300" : "text-amber-300"
+                  profileSaved ? "text-speaking" : "text-thinking"
                 }`}
               >
                 {profileSaved ? "Perfil activo" : "Sin perfil"}
               </Text>
             </View>
-            <Text className="mt-1.5 text-xs leading-5 text-slate-200">
+            <Text className="mt-1.5 text-xs leading-5 text-ink">
               {liveCheck}
             </Text>
-            <Text className="mt-2 text-xs text-slate-500">
-              Umbral actual: {threshold.toFixed(2)} · el puntaje se muestra incluso
-              cuando la voz se descarta.
+            <Text className="mt-2 text-xs text-faint">
+              Umbral actual: {threshold.toFixed(2)} · el puntaje se muestra
+              incluso cuando la voz se descarta.
             </Text>
           </View>
         </View>

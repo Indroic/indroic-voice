@@ -17,5 +17,22 @@
       android:enabled="true"
       android:exported="false"
       android:foregroundServiceType="microphone" />
+
+    <service
+      android:name="com.indroic.voice.engine.IndroicVoiceInteractionService"
+      android:permission="android.permission.BIND_VOICE_INTERACTION"
+      android:exported="true">
+      <intent-filter>
+        <action android:name="android.service.voice.VoiceInteractionService" />
+      </intent-filter>
+      <meta-data
+        android:name="android.voice_interaction"
+        android:resource="@xml/voice_interaction_service" />
+    </service>
+
+    <service
+      android:name="com.indroic.voice.engine.IndroicVoiceInteractionSessionService"
+      android:permission="android.permission.BIND_VOICE_INTERACTION"
+      android:exported="true" />
   </application>
 </manifest>

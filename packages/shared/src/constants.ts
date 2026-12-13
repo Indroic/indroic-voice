@@ -8,7 +8,7 @@ export const MAX_SIMILARITY_THRESHOLD = 0.9;
 
 export const REQUIRED_ENROLLMENT_SAMPLES = 5 as const;
 export const OWNER_EMBEDDING_FILENAME = "owner_embedding.bin" as const;
-export const DEFAULT_WAKE_WORD = "Hola Indroic" as const;
+export const DEFAULT_WAKE_WORD = "hey indroic" as const;
 
 export const DEFAULT_TTS_LANGUAGE = "es-ES" as const;
 

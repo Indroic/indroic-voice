@@ -1,34 +1,37 @@
 import "../src/global.css";
-import React, { useEffect } from "react";
-import { ScrollView, Text, View } from "react-native";
-import { Stack, useRouter, type ErrorBoundaryProps } from "expo-router";
+import React, { useEffect, useRef } from "react";
+import { Linking, ScrollView, Text, View } from "react-native";
+import {
+  Stack,
+  usePathname,
+  useRouter,
+  type ErrorBoundaryProps,
+} from "expo-router";
 import { StatusBar } from "expo-status-bar";
 import { SafeAreaProvider } from "react-native-safe-area-context";
-import { addWakeWordVerifiedListener } from "@indroic-voice/voice-engine";
+import { useResolveClassNames } from "uniwind";
+import {
+  addAssistTriggeredListener,
+  addWakeWordVerifiedListener,
+  consumePendingAssistLaunch,
+} from "@indroic-voice/voice-engine";
 import { loadClientSettings } from "@/services/secureConfig";
 import { configureDarwin, disposeDarwin } from "@/services/darwin";
 
 export function ErrorBoundary({ error, retry }: ErrorBoundaryProps) {
   return (
-    <View
-      style={{
-        flex: 1,
-        backgroundColor: "#07090F",
-        padding: 24,
-        justifyContent: "center",
-      }}
-    >
-      <Text style={{ color: "#F87171", fontSize: 18, fontWeight: "700" }}>
+    <View className="flex-1 justify-center bg-void p-6">
+      <Text className="text-lg font-bold text-error">
         Error en Indroic Voice
       </Text>
-      <ScrollView style={{ maxHeight: 280, marginVertical: 12 }}>
-        <Text style={{ color: "#E2E8F0", fontSize: 13 }}>
+      <ScrollView className="my-3 max-h-[17.5rem]">
+        <Text className="text-sm text-ink">
           {error.message || String(error)}
         </Text>
       </ScrollView>
       <Text
         onPress={retry}
-        style={{ color: "#38BDF8", fontSize: 15, fontWeight: "600" }}
+        className="text-base font-semibold text-listening"
       >
         Reintentar
       </Text>
@@ -38,6 +41,10 @@ export function ErrorBoundary({ error, retry }: ErrorBoundaryProps) {
 
 export default function RootLayout() {
   const router = useRouter();
+  const pathname = usePathname();
+  const lastAssistNavigationRef = useRef(0);
+  const voidColor = useResolveClassNames("bg-void");
+  const inkColor = useResolveClassNames("text-ink");
 
   useEffect(() => {
     let cancelled = false;
@@ -53,28 +60,68 @@ export default function RootLayout() {
   }, []);
 
   useEffect(() => {
-    const sub = addWakeWordVerifiedListener((evt) => {
+    const openAssistant = () => {
+      const now = Date.now();
+      if (now - lastAssistNavigationRef.current < 1200) return;
+      lastAssistNavigationRef.current = now;
+      router.navigate({
+        pathname: "/assistant",
+        params: { trigger: "assist", autoListen: "1" },
+      });
+    };
+
+    let cancelled = false;
+    void consumePendingAssistLaunch().then((pending) => {
+      if (!cancelled && pending) openAssistant();
+    });
+
+    const assistSub = addAssistTriggeredListener(() => {
+      openAssistant();
+    });
+
+    const linkingSub = Linking.addEventListener("url", ({ url }) => {
+      if (url.includes("assistant")) {
+        openAssistant();
+      }
+    });
+
+    return () => {
+      cancelled = true;
+      assistSub.remove();
+      linkingSub.remove();
+    };
+  }, [router]);
+
+  useEffect(() => {
+    const subscription = addWakeWordVerifiedListener((event) => {
+      if (pathname === "/assistant") return;
       router.push({
         pathname: "/assistant",
         params: {
           trigger: "wakeword",
-          keyword: evt.keyword,
-          similarity: evt.similarity.toFixed(2),
+          keyword: event.keyword,
+          similarity: event.similarity.toFixed(2),
+          autoListen: "1",
         },
       });
     });
-    return () => sub.remove();
-  }, [router]);
+    return () => subscription.remove();
+  }, [pathname, router]);
 
   return (
-    <SafeAreaProvider style={{ flex: 1, backgroundColor: "#07090F" }}>
+    <SafeAreaProvider
+      style={{
+        flex: 1,
+        backgroundColor: voidColor.backgroundColor,
+      }}
+    >
       <StatusBar style="light" />
       <Stack
         screenOptions={{
-          headerStyle: { backgroundColor: "#07090F" },
-          headerTintColor: "#F8FAFC",
+          headerStyle: { backgroundColor: voidColor.backgroundColor },
+          headerTintColor: inkColor.color,
           headerTitleStyle: { fontWeight: "600" },
-          contentStyle: { backgroundColor: "#07090F" },
+          contentStyle: { backgroundColor: voidColor.backgroundColor },
         }}
       >
         <Stack.Screen
