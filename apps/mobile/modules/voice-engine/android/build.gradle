@@ -26,6 +26,13 @@ android {
     }
   }
 
+  sourceSets {
+    main {
+      // Empaqueta apps/mobile/assets/models/ dentro de assets/models/ en el APK final
+      assets.srcDirs += ['../../../assets']
+    }
+  }
+
   compileOptions {
     sourceCompatibility JavaVersion.VERSION_17
     targetCompatibility JavaVersion.VERSION_17

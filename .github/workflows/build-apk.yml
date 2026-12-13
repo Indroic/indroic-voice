@@ -110,6 +110,15 @@ jobs:
       - name: Build workspace dependencies
         run: pnpm turbo run build --filter=@indroic-voice/shared
 
+      - name: Cache sherpa-onnx models
+        uses: actions/cache@v4
+        with:
+          path: apps/mobile/assets/models
+          key: ${{ runner.os }}-sherpa-models-${{ hashFiles('apps/mobile/scripts/download-models.sh') }}
+
+      - name: Download sherpa-onnx KWS & speaker verification models
+        run: bash apps/mobile/scripts/download-models.sh
+
       - name: Optionally download sherpa-onnx AAR
         if: ${{ inputs.sherpa_aar_url != '' || vars.SHERPA_ONNX_AAR_URL != '' }}
         env:

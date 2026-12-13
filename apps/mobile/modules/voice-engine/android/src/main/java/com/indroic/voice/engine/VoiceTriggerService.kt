@@ -82,7 +82,7 @@ class VoiceTriggerService : Service() {
   override fun onCreate() {
     super.onCreate()
     pipeline = SherpaOnnxPipeline(applicationContext)
-    profileStore = SpeakerProfileStore(applicationContext)
+    profileStore = SpeakerProfileStore.getInstance(applicationContext)
     ensureNotificationChannel()
   }
 

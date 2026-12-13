@@ -16,7 +16,7 @@ class VoiceEngineModule : Module() {
       ?: throw IllegalStateException("Contexto de Android no inicializado.")
 
   private val profileStore: SpeakerProfileStore by lazy {
-    SpeakerProfileStore(appContextSafe.applicationContext)
+    SpeakerProfileStore.getInstance(appContextSafe.applicationContext)
   }
 
   private val enrollmentPipeline: SherpaOnnxPipeline by lazy {

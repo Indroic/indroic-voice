@@ -20,6 +20,17 @@ class SpeakerProfileStore(private val context: Context) {
     private const val FILE_MAGIC = 0x49564543 // "IVEC"
     private const val PREFS_NAME = "indroic_voice_engine_prefs"
     private const val KEY_THRESHOLD = "similarity_threshold"
+
+    @Volatile
+    private var sharedInstance: SpeakerProfileStore? = null
+
+    fun getInstance(context: Context): SpeakerProfileStore {
+      return sharedInstance ?: synchronized(this) {
+        sharedInstance ?: SpeakerProfileStore(context.applicationContext).also {
+          sharedInstance = it
+        }
+      }
+    }
   }
 
   private val pendingSamples = mutableListOf<FloatArray>()
