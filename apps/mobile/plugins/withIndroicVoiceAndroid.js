@@ -3,6 +3,7 @@ const {
   withAndroidStyles,
   withAppBuildGradle,
   withGradleProperties,
+  withMainActivity,
 } = require("@expo/config-plugins");
 
 /**
@@ -97,6 +98,21 @@ function withIndroicVoiceAndroid(config) {
         value: "arm64-v8a",
       });
     }
+    return cfg;
+  });
+
+  // 5. Compatibilidad con React Native 0.89 (DefaultNewArchitectureEntryPoint.fabricEnabled eliminado)
+  config = withMainActivity(config, (cfg) => {
+    let contents = cfg.modResults.contents;
+    contents = contents.replace(
+      /^\s*import\s+com\.facebook\.react\.defaults\.DefaultNewArchitectureEntryPoint\.fabricEnabled\s*\r?\n/m,
+      ""
+    );
+    contents = contents.replace(
+      /DefaultReactActivityDelegate\(\s*this,\s*mainComponentName,\s*fabricEnabled\s*\)/m,
+      "DefaultReactActivityDelegate(this, mainComponentName)"
+    );
+    cfg.modResults.contents = contents;
     return cfg;
   });
 
