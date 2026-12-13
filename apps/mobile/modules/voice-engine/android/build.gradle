@@ -12,13 +12,17 @@ if (expoModulesCorePlugin.exists()) {
   useDefaultAndroidSdkVersions()
 }
 
+def resolveExt(String prop, Object fallback) {
+  return rootProject.ext.has(prop) ? rootProject.ext.get(prop) : fallback
+}
+
 android {
   namespace "com.indroic.voice.engine"
-  compileSdk safeExtGet("compileSdkVersion", 35)
+  compileSdk resolveExt("compileSdkVersion", 37)
 
   defaultConfig {
-    minSdk safeExtGet("minSdkVersion", 24)
-    targetSdk safeExtGet("targetSdkVersion", 35)
+    minSdk resolveExt("minSdkVersion", 24)
+    targetSdk resolveExt("targetSdkVersion", 37)
 
     // Empaqueta únicamente arm64-v8a para mantener el APK liviano con sherpa-onnx
     ndk {
@@ -62,8 +66,4 @@ dependencies {
   if (libsDir.exists()) {
     implementation fileTree(dir: "libs", include: ["*.aar", "*.jar"])
   }
-}
-
-static def safeExtGet(prop, fallback) {
-  return fallback
 }

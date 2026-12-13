@@ -172,8 +172,8 @@ class SherpaOnnxPipeline(private val context: Context) {
         assignProperty(kwsCfg, "numTrailingBlanks", 2, Int::class.javaPrimitiveType)
       }
 
-      val spotter = if (useAssetManager) {
-        assetManagerConstructor!!.newInstance(context.assets, kwsCfg)
+      val spotter = if (assetManagerConstructor != null) {
+        assetManagerConstructor.newInstance(context.assets, kwsCfg)
       } else {
         spotterCls.getConstructor(kwsCfgCls).newInstance(kwsCfg)
       }
