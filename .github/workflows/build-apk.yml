@@ -101,15 +101,8 @@ jobs:
             ${{ runner.os }}-turbo-android-
             ${{ runner.os }}-turbo-
 
-      - name: Cache Gradle
-        uses: actions/cache@v4
-        with:
-          path: |
-            ~/.gradle/caches
-            ~/.gradle/wrapper
-          key: ${{ runner.os }}-gradle-${{ hashFiles('apps/mobile/app.config.ts', 'apps/mobile/modules/voice-engine/android/build.gradle', 'apps/mobile/package.json') }}
-          restore-keys: |
-            ${{ runner.os }}-gradle-
+      - name: Setup Gradle caching
+        uses: gradle/actions/setup-gradle@v4
 
       - name: Install dependencies
         run: pnpm install --no-frozen-lockfile
@@ -153,11 +146,25 @@ jobs:
           BUILD_TYPE: ${{ inputs.build_type || (github.event_name == 'pull_request' && 'debug' || 'release') }}
         run: |
           chmod +x gradlew
+          TASK="assembleDebug"
           if [ "$BUILD_TYPE" = "release" ]; then
-            ./gradlew assembleRelease -PreactNativeArchitectures=arm64-v8a --no-daemon --stacktrace
-          else
-            ./gradlew assembleDebug -PreactNativeArchitectures=arm64-v8a --no-daemon --stacktrace
+            TASK="assembleRelease"
           fi
+          for attempt in 1 2 3; do
+            echo "=== Gradle $TASK (attempt $attempt/3) ==="
+            EXTRA_FLAGS=""
+            if [ "$attempt" -gt 1 ]; then
+              EXTRA_FLAGS="--refresh-dependencies"
+            fi
+            if ./gradlew "$TASK" -PreactNativeArchitectures=arm64-v8a --no-daemon --stacktrace $EXTRA_FLAGS; then
+              exit 0
+            fi
+            if [ "$attempt" -lt 3 ]; then
+              echo "Gradle attempt $attempt failed; retrying in 15s with --refresh-dependencies..."
+              sleep 15
+            fi
+          done
+          exit 1
 
       - name: Upload arm64-v8a APK artifact
         uses: actions/upload-artifact@v4
